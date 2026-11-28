@@ -43,6 +43,7 @@ type remoteActor struct {
 	Inbox             string          `json:"inbox"`
 	Outbox            string          `json:"outbox"`
 	URL               json.RawMessage `json:"url"`
+	AlsoKnownAs       json.RawMessage `json:"alsoKnownAs"`
 	PreferredUsername string          `json:"preferredUsername"`
 	Name              string          `json:"name"`
 	Endpoints         struct {
@@ -190,6 +191,7 @@ type activity struct {
 	Type   string          `json:"type"`
 	Actor  json.RawMessage `json:"actor"`
 	Object json.RawMessage `json:"object"`
+	Target json.RawMessage `json:"target"`
 	To     json.RawMessage `json:"to"`
 	CC     json.RawMessage `json:"cc"`
 }
@@ -253,6 +255,8 @@ func (s *Server) inbox(w http.ResponseWriter, r *http.Request, q *req) {
 			s.st.DeleteItem(signer.ID, idOf(act.Object)) // a post of an account we follow
 			s.apRemoved(q, signer, act)
 		}
+	case "Move":
+		s.apMoved(q, a, signer, act)
 	case "Accept":
 		q.sp.APFollowingAccept(q.host.ID, signer.ID, idOf(act.Object)) // the account we asked to follow says yes
 	case "Create", "Update", "Like", "Announce":

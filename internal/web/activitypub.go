@@ -93,6 +93,12 @@ func (s *Server) actor(w http.ResponseWriter, r *http.Request, q *req) bool {
 		"manuallyApprovesFollowers": false,
 		"publicKey":                 map[string]string{"id": id + "#main-key", "owner": id, "publicKeyPem": a.PublicPEM},
 	}
+	if len(a.AlsoKnownAs) > 0 {
+		doc["alsoKnownAs"] = a.AlsoKnownAs
+	}
+	if a.MovedTo != "" {
+		doc["movedTo"] = a.MovedTo
+	}
 	if q.host.Bio != "" {
 		doc["summary"] = string(bioHTML(q.host.Bio))
 	}
@@ -209,6 +215,8 @@ type apView struct {
 	Pinned       string // that address
 	HandleHost   string // the domain the handle is shown with, if the owner set one
 	Followers    int
+	AlsoKnownAs  string // one address to a line
+	MovedTo      string
 	FollowerList []store.APFollower // the newest, for the owner to see
 }
 

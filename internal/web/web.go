@@ -167,6 +167,7 @@ func New(cfg Config, st *store.Instance) *Server {
 	s.mux.HandleFunc("GET /followers", s.user(s.collection("followers", func(q *req) int { return q.sp.APFollowerCount(q.host.ID) })))
 	s.mux.HandleFunc("POST /profile/activitypub", s.user(s.apSwitch))
 	s.mux.HandleFunc("POST /profile/activitypub/handle", s.user(s.apHandle))
+	s.mux.HandleFunc("POST /profile/activitypub/move", s.user(s.apMove))
 	s.mux.HandleFunc("GET /search", s.user(s.search))
 	s.mux.HandleFunc("GET /.well-known/bonbon.json", s.user(s.bonbon))
 	s.mux.HandleFunc("GET /.well-known/weft-domain", s.user(s.domainProof))

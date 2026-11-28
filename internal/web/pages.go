@@ -151,6 +151,12 @@ f.addEventListener('change',function(){
 <form method="post" action="/profile/activitypub/handle"><label>Domain of your handle (optional, such as example.com) <input type="text" name="handle_host" value="{{.AP.HandleHost}}" placeholder="example.com" maxlength="253"></label>
 <p><small>To be known as <strong>{{.Author}}</strong> at your own domain, put it here and make that domain's <code>/.well-known/webfinger</code> answer with the link to <code>{{.AP.Actor}}</code> (a redirect to <code>{{.AP.Pinned}}/.well-known/webfinger</code> does it). Leave it empty to be known by {{.AP.Pinned}}.</small></p>
 <p><button>Save</button></p></form>
+<h4>Moving accounts</h4>
+<form method="post" action="/profile/activitypub/move"><label>Accounts that are also you (one address to a line, such as <code>https://mastodon.social/users/name</code>)<textarea name="also_known_as" rows="2" maxlength="1000" placeholder="https://mastodon.social/users/name">{{.AP.AlsoKnownAs}}</textarea></label>
+<p><small>To bring your followers here from another account, list that account here, then on that account choose "Move to a different account" and give {{.AP.Handle}}. Its followers then follow you again, which most servers do by themselves.</small></p>
+<label>Moved to (leave empty unless you are leaving this account) <input type="text" name="moved_to" value="{{.AP.MovedTo}}" placeholder="https://other.example/users/name" maxlength="500"></label>
+<p><small>Moving away tells your followers to follow the new account instead. The new account must list <code>{{.AP.Actor}}</code> as one of its own.</small></p>
+<p><button>Save</button></p></form>
 <form method="post" action="/profile/activitypub"><input type="hidden" name="enable" value="0"><button>Switch off</button></form>
 {{else}}<p>Let people on Mastodon and other servers find you. They can look you up, see your profile and follow you, and your new posts, edits and removals go to them.</p>
 {{if .AP.Actor}}<p><small>You had this on before: your address stays <code>{{.AP.Actor}}</code>.</small></p>{{else}}<p><small>The address you are known by is fixed when you switch this on: {{.SiteURL}}. If you want a domain of your own, set it up first.</small></p>{{end}}

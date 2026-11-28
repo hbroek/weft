@@ -560,3 +560,20 @@ func instanceV19(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE TABLE IF NOT EXISTS ap_feeds (url TEXT PRIMARY KEY)`)
 	return err
 }
+
+// spaceV11 adds what an account says about moving: the accounts it was before (alsoKnownAs, one address to a line),
+// and the account it has moved to.
+func spaceV11(tx *sql.Tx) error {
+	for _, col := range []string{"also_known_as", "moved_to"} {
+		var have int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('ap_account') WHERE name=?`, col).Scan(&have); err != nil {
+			return err
+		}
+		if have == 0 {
+			if _, err := tx.Exec(`ALTER TABLE ap_account ADD COLUMN ` + col + ` TEXT NOT NULL DEFAULT ''`); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

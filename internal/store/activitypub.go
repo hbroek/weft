@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/pem"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -14,12 +15,14 @@ import (
 // The actor address is pinned when the account is first switched on and never changes, because it is the identity that
 // followers on other servers hold.
 type APAccount struct {
-	Enabled    bool
-	Actor      string // the actor's id: the account's origin and "/"
-	HandleHost string // the domain of the handle the account is known by, if not the actor's own host
-	PublicPEM  string
-	PrivatePEM string // PKCS #8; empty only in a file that was exported and imported, and then made again by APAccount
-	Created    time.Time
+	Enabled     bool
+	Actor       string   // the actor's id: the account's origin and "/"
+	HandleHost  string   // the domain of the handle the account is known by, if not the actor's own host
+	AlsoKnownAs []string // accounts this one says it is also: the ones it was moved from
+	MovedTo     string   // the account this one has moved to, if it has
+	PublicPEM   string
+	PrivatePEM  string // PKCS #8; empty only in a file that was exported and imported, and then made again by APAccount
+	Created     time.Time
 }
 
 // APAccount returns the account's ActivityPub identity, or ErrNotFound if it was never switched on.
@@ -27,8 +30,9 @@ func (s *Space) APAccount(userID int64) (*APAccount, error) {
 	a := &APAccount{}
 	var en int
 	var created int64
-	err := s.db.QueryRow(`SELECT enabled,actor,public_pem,private_pem,created,handle_host FROM ap_account WHERE user_id=?`, userID).
-		Scan(&en, &a.Actor, &a.PublicPEM, &a.PrivatePEM, &created, &a.HandleHost)
+	var aka string
+	err := s.db.QueryRow(`SELECT enabled,actor,public_pem,private_pem,created,handle_host,also_known_as,moved_to FROM ap_account WHERE user_id=?`, userID).
+		Scan(&en, &a.Actor, &a.PublicPEM, &a.PrivatePEM, &created, &a.HandleHost, &aka, &a.MovedTo)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -36,6 +40,7 @@ func (s *Space) APAccount(userID int64) (*APAccount, error) {
 		return nil, err
 	}
 	a.Enabled, a.Created = en != 0, time.Unix(created, 0)
+	a.AlsoKnownAs = strings.Fields(aka)
 	if a.PrivatePEM == "" { // the key was left out of an export; this copy gets its own
 		if a.PublicPEM, a.PrivatePEM, err = newKeyPair(); err != nil {
 			return nil, err
@@ -371,4 +376,28 @@ func (s *Space) APFollowingAccept(userID int64, actor, followID string) bool {
 func (s *Space) APFollowingCount(userID int64) (n int) {
 	s.db.QueryRow(`SELECT COUNT(*) FROM ap_following WHERE user_id=?`, userID).Scan(&n)
 	return n
+}
+
+// APSetAlsoKnownAs sets the accounts this one says it is also (addresses; the caller has checked them).
+func (s *Space) APSetAlsoKnownAs(userID int64, also []string) error {
+	res, err := s.db.Exec(`UPDATE ap_account SET also_known_as=? WHERE user_id=?`, strings.Join(also, "\n"), userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// APSetMovedTo records the account this one has moved to ("" takes it back).
+func (s *Space) APSetMovedTo(userID int64, to string) error {
+	res, err := s.db.Exec(`UPDATE ap_account SET moved_to=? WHERE user_id=?`, to, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

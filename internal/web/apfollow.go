@@ -95,6 +95,11 @@ func (s *Server) followActor(ctx context.Context, sp *store.Space, name, host st
 	if err != nil {
 		return "", err
 	}
+	return s.followActorAt(ctx, sp, u.ID, a, addr)
+}
+
+// followActorAt follows the actor at an address: Follow sent, feed made, first posts read.
+func (s *Server) followActorAt(ctx context.Context, sp *store.Space, uid int64, a *store.APAccount, addr string) (string, error) {
 	who, err := s.fetchActor(ctx, a, withoutFragment(addr), "")
 	if err != nil {
 		return "", errors.New("Could not read that account: " + err.Error())
@@ -102,21 +107,21 @@ func (s *Server) followActor(ctx context.Context, sp *store.Space, name, host st
 	if isUs(who.ID, a) {
 		return "", errors.New("That is you.")
 	}
-	if _, err := sp.APFollowingGet(u.ID, who.ID); err == nil {
+	if _, err := sp.APFollowingGet(uid, who.ID); err == nil {
 		return who.ID, nil // already following
 	}
 	if err := s.st.APFeedMark(who.ID); err != nil {
 		return "", err
 	}
 	s.readActor(ctx, a, who.ID) // the posts so far; a server that will not show them yet is not a reason to refuse
-	if err := sp.Follow(u.ID, who.ID); err != nil {
+	if err := sp.Follow(uid, who.ID); err != nil {
 		return "", err
 	}
 	followID := a.Actor + "#follows/" + idHash(who.ID, fmt.Sprint(time.Now().UnixNano()))
-	if err := sp.APFollowingAdd(u.ID, store.APFollowing{Actor: who.ID, FollowID: followID, Inbox: who.Inbox}); err != nil {
+	if err := sp.APFollowingAdd(uid, store.APFollowing{Actor: who.ID, FollowID: followID, Inbox: who.Inbox}); err != nil {
 		return "", err
 	}
-	err = s.deliverTo(sp, u.ID, followID, "Follow", who.Inbox, map[string]any{
+	err = s.deliverTo(sp, uid, followID, "Follow", who.Inbox, map[string]any{
 		"@context": "https://www.w3.org/ns/activitystreams", "id": followID, "type": "Follow", "actor": a.Actor, "object": who.ID,
 	})
 	if err != nil {
