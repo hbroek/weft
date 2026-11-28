@@ -228,6 +228,7 @@ func (s *Server) apView(r *http.Request, q *req) *apView {
 	if a, err := q.sp.APAccount(q.host.ID); err == nil {
 		v.Actor, v.Enabled = a.Actor, a.Enabled
 		v.HandleHost = a.HandleHost
+		v.AlsoKnownAs, v.MovedTo = strings.Join(a.AlsoKnownAs, "\n"), a.MovedTo
 		if u, err := url.Parse(a.Actor); err == nil {
 			v.Handle = "@" + q.host.Name + "@" + orStr(a.HandleHost, u.Hostname())
 		}

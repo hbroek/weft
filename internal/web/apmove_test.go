@@ -31,6 +31,10 @@ func TestAnAccountSaysWhoItWasAndMovesAway(t *testing.T) {
 	if len(d.AlsoKnownAs) != 2 || d.AlsoKnownAs[0] != "https://mastodon.social/users/old" || d.MovedTo != "" {
 		t.Errorf("actor: %s", doc)
 	}
+	// the profile page shows what was saved, so that saving again does not take it away
+	if page := send(s, "GET", alice, "/profile", cookie, nil).Body.String(); !strings.Contains(page, ">https://mastodon.social/users/old\n"+rem.srv.URL+"/users/carol</textarea>") {
+		t.Error("the profile page does not show the accounts that were saved")
+	}
 	if c := move("not an address", ""); c != 400 {
 		t.Errorf("a bad address: %d", c)
 	}
@@ -56,6 +60,9 @@ func TestAnAccountSaysWhoItWasAndMovesAway(t *testing.T) {
 	json.Unmarshal(body, &m)
 	if m.Type != "Move" || m.Actor != id || m.Object != id || m.Target != rem.srv.URL+"/users/carol" {
 		t.Errorf("move: %s", body)
+	}
+	if page := send(s, "GET", alice, "/profile", cookie, nil).Body.String(); !strings.Contains(page, `name="moved_to" value="`+rem.srv.URL+`/users/carol"`) {
+		t.Error("the profile page does not show where the account moved to")
 	}
 	// saving again does not tell them again
 	move("", rem.srv.URL+"/users/carol")
