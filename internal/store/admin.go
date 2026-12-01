@@ -141,7 +141,7 @@ func (in *Instance) FillLastPost(list []Account) {
 			continue
 		}
 		var last *int64
-		sp.db.QueryRow(`SELECT MAX(created) FROM posts WHERE deleted=0 AND in_reply_to=''`).Scan(&last)
+		sp.db.QueryRow(`SELECT MAX(created) FROM posts WHERE deleted=0 AND unpublished=0 AND in_reply_to=''`).Scan(&last)
 		release()
 		if last != nil {
 			list[i].LastPost = *last

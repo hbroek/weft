@@ -56,6 +56,9 @@ type Post struct {
 	Parent                                   feed.ParentInfo // optional title, description and image of the page replied to
 	// Canonical is the address where the content first appeared, for a post that republishes it ("" for an original).
 	Canonical string
+	// Unpublished is a post that only its author may see. The lookups and lists here leave such posts out; the
+	// ones that return them are named for it (OwnPost, OwnPostBySlug, UnpublishedPosts).
+	Unpublished bool
 }
 
 // NewPost is the input for AddPost.
@@ -71,6 +74,8 @@ type NewPost struct {
 	Slug string
 	// Created is when the post was written; the zero value means now. Importers set it.
 	Created time.Time
+	// Unpublished saves the post for its author only (see Post.Unpublished).
+	Unpublished bool
 }
 
 func hashToken(t string) string {
@@ -135,8 +140,8 @@ func (s *Space) AddPost(n NewPost) (*Post, error) {
 	}
 	for try := 0; try < 8; try++ { // a collision in the 4-character code is rare; draw again
 		slug = words + slugSep + Suffix()
-		res, err = s.db.Exec(`INSERT INTO posts(user_id,uid,slug,title,markdown,html,created,in_reply_to,in_reply_to_feed,root,root_feed,keywords,parent_title,parent_desc,parent_image,canonical) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			n.UserID, uid, slug, n.Title, n.Markdown, n.HTML, now.Unix(), n.InReplyTo, n.InReplyToFeed, n.Root, n.RootFeed, packKeywords(n.Keywords), parent.Title, parent.Description, parent.Image, n.Canonical)
+		res, err = s.db.Exec(`INSERT INTO posts(user_id,uid,slug,title,markdown,html,created,in_reply_to,in_reply_to_feed,root,root_feed,keywords,parent_title,parent_desc,parent_image,canonical,unpublished) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			n.UserID, uid, slug, n.Title, n.Markdown, n.HTML, now.Unix(), n.InReplyTo, n.InReplyToFeed, n.Root, n.RootFeed, packKeywords(n.Keywords), parent.Title, parent.Description, parent.Image, n.Canonical, b2i(n.Unpublished))
 		if err == nil || !strings.Contains(err.Error(), "UNIQUE") {
 			break
 		}
@@ -146,12 +151,22 @@ func (s *Space) AddPost(n NewPost) (*Post, error) {
 	}
 	id, _ := res.LastInsertId()
 	return &Post{ID: id, UserID: n.UserID, UID: uid, Slug: slug, Title: n.Title, Markdown: n.Markdown, HTML: n.HTML, Created: time.Unix(now.Unix(), 0),
-		InReplyTo: n.InReplyTo, InReplyToFeed: n.InReplyToFeed, Root: n.Root, RootFeed: n.RootFeed, Keywords: feed.Keywords(n.Keywords), Parent: parent, Canonical: n.Canonical}, nil
+		InReplyTo: n.InReplyTo, InReplyToFeed: n.InReplyToFeed, Root: n.Root, RootFeed: n.RootFeed, Keywords: feed.Keywords(n.Keywords), Parent: parent, Canonical: n.Canonical, Unpublished: n.Unpublished}, nil
 }
 
-// backfillIdentity gives posts made before uid and slug existed an identity.
+// PostBySlug returns the published post at that address (or what is left of a removed one). An unpublished post
+// is not found.
 func (s *Space) PostBySlug(userID int64, slug string) (*Post, error) {
-	p, err := scanPost(s.db.QueryRow(`SELECT `+postCols+` FROM posts WHERE user_id=? AND slug=?`, userID, slug))
+	return s.onePost(`user_id=? AND slug=? AND unpublished=0`, userID, slug)
+}
+
+// OwnPostBySlug is PostBySlug including unpublished posts: only for what the author alone is shown.
+func (s *Space) OwnPostBySlug(userID int64, slug string) (*Post, error) {
+	return s.onePost(`user_id=? AND slug=?`, userID, slug)
+}
+
+func (s *Space) onePost(where string, args ...any) (*Post, error) {
+	p, err := scanPost(s.db.QueryRow(`SELECT `+postCols+` FROM posts WHERE `+where, args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -172,10 +187,10 @@ func scanPost(r interface{ Scan(...any) error }) (*Post, error) {
 	p := &Post{}
 	var created int64
 	var updated sql.NullInt64
-	var del int
+	var del, unpub int
 	var kw string
 	if err := r.Scan(&p.ID, &p.UserID, &p.UID, &p.Slug, &p.Title, &p.Markdown, &p.HTML, &created, &updated, &del,
-		&p.InReplyTo, &p.InReplyToFeed, &p.Root, &p.RootFeed, &kw, &p.Parent.Title, &p.Parent.Description, &p.Parent.Image, &p.Canonical); err != nil {
+		&p.InReplyTo, &p.InReplyToFeed, &p.Root, &p.RootFeed, &kw, &p.Parent.Title, &p.Parent.Description, &p.Parent.Image, &p.Canonical, &unpub); err != nil {
 		return nil, err
 	}
 	p.Keywords = unpackKeywords(kw)
@@ -185,10 +200,11 @@ func scanPost(r interface{ Scan(...any) error }) (*Post, error) {
 		p.Updated = &t
 	}
 	p.Deleted = del != 0
+	p.Unpublished = unpub != 0
 	return p, nil
 }
 
-const postCols = `id,user_id,uid,slug,title,markdown,html,created,updated,deleted,in_reply_to,in_reply_to_feed,root,root_feed,keywords,parent_title,parent_desc,parent_image,canonical`
+const postCols = `id,user_id,uid,slug,title,markdown,html,created,updated,deleted,in_reply_to,in_reply_to_feed,root,root_feed,keywords,parent_title,parent_desc,parent_image,canonical,unpublished`
 
 // packKeywords stores keywords one per line; a keyword never holds a newline.
 func packKeywords(k []string) string { return strings.Join(feed.Keywords(k), "\n") }
@@ -200,12 +216,32 @@ func unpackKeywords(s string) []string {
 	return strings.Split(s, "\n")
 }
 
+// Post is PostBySlug by the post's number.
 func (s *Space) Post(userID, id int64) (*Post, error) {
-	p, err := scanPost(s.db.QueryRow(`SELECT `+postCols+` FROM posts WHERE user_id=? AND id=?`, userID, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
+	return s.onePost(`user_id=? AND id=? AND unpublished=0`, userID, id)
+}
+
+// OwnPost is Post including unpublished posts: only for what the author alone is shown.
+func (s *Space) OwnPost(userID, id int64) (*Post, error) {
+	return s.onePost(`user_id=? AND id=?`, userID, id)
+}
+
+// UnpublishedPosts returns up to limit of the user's unpublished posts, newest first.
+func (s *Space) UnpublishedPosts(userID int64, limit int) ([]*Post, error) {
+	rows, err := s.db.Query(`SELECT `+postCols+` FROM posts WHERE user_id=? AND deleted=0 AND unpublished=1 ORDER BY created DESC, id DESC LIMIT ?`, userID, limit)
+	if err != nil {
+		return nil, err
 	}
-	return p, err
+	defer rows.Close()
+	var out []*Post
+	for rows.Next() {
+		p, err := scanPost(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // RecentPosts returns a user's non-deleted posts, newest first.
@@ -218,7 +254,7 @@ func (s *Space) PostsBefore(userID, before int64, limit int) ([]*Post, error) {
 	if before <= 0 {
 		before = math.MaxInt64
 	}
-	rows, err := s.db.Query(`SELECT `+postCols+` FROM posts WHERE user_id=? AND deleted=0 AND created<? ORDER BY created DESC, id DESC LIMIT ?`, userID, before, limit)
+	rows, err := s.db.Query(`SELECT `+postCols+` FROM posts WHERE user_id=? AND deleted=0 AND unpublished=0 AND created<? ORDER BY created DESC, id DESC LIMIT ?`, userID, before, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +272,7 @@ func (s *Space) PostsBefore(userID, before int64, limit int) ([]*Post, error) {
 
 // PostsPage returns limit of the user's posts, newest first, after skipping offset of them.
 func (s *Space) PostsPage(userID int64, limit, offset int) ([]*Post, error) {
-	rows, err := s.db.Query(`SELECT `+postCols+` FROM posts WHERE user_id=? AND deleted=0 ORDER BY created DESC, id DESC LIMIT ? OFFSET ?`, userID, limit, offset)
+	rows, err := s.db.Query(`SELECT `+postCols+` FROM posts WHERE user_id=? AND deleted=0 AND unpublished=0 ORDER BY created DESC, id DESC LIMIT ? OFFSET ?`, userID, limit, offset)
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +290,7 @@ func (s *Space) PostsPage(userID int64, limit, offset int) ([]*Post, error) {
 
 // PostsWithKeyword is PostsPage for the posts that carry the keyword (ignoring case).
 func (s *Space) PostsWithKeyword(userID int64, kw string, limit, offset int) ([]*Post, error) {
-	rows, err := s.db.Query(`SELECT `+postCols+` FROM posts WHERE user_id=? AND deleted=0 AND keywords<>'' ORDER BY created DESC, id DESC`, userID)
+	rows, err := s.db.Query(`SELECT `+postCols+` FROM posts WHERE user_id=? AND deleted=0 AND unpublished=0 AND keywords<>'' ORDER BY created DESC, id DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -285,7 +321,7 @@ func (s *Space) SearchPosts(userID int64, words []string, limit int) ([]*Post, e
 	if len(words) == 0 {
 		return nil, nil
 	}
-	where := `user_id=? AND deleted=0`
+	where := `user_id=? AND deleted=0 AND unpublished=0`
 	args := []any{userID}
 	esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 	for _, w := range words {
@@ -320,12 +356,33 @@ func (s *Space) UpdatePost(userID, id int64, title, markdown, html string, keywo
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, ErrNotFound
 	}
+	return s.OwnPost(userID, id)
+}
+
+// Publish makes an unpublished post public. The post's date becomes now: when it was published, not when it was
+// begun. ErrNotFound means there is no unpublished post of that number, which includes one published already.
+func (s *Space) Publish(userID, id int64) (*Post, error) {
+	res, err := s.db.Exec(`UPDATE posts SET unpublished=0,created=?,updated=NULL WHERE user_id=? AND id=? AND deleted=0 AND unpublished=1`,
+		time.Now().Unix(), userID, id)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, ErrNotFound
+	}
 	return s.Post(userID, id)
 }
 
-// DeletePost tombstones a post and discards its content. The id stays reserved so the
+// DeletePost removes an unpublished post altogether, as nobody else has seen its address. Otherwise it tombstones a post and discards its content. The id stays reserved so the
 // permalink can answer 410 Gone.
 func (s *Space) DeletePost(userID, id int64) error {
+	gone, err := s.db.Exec(`DELETE FROM posts WHERE user_id=? AND id=? AND unpublished=1`, userID, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := gone.RowsAffected(); n > 0 {
+		return nil
+	}
 	res, err := s.db.Exec(`UPDATE posts SET deleted=1,title='',markdown='',html='',keywords='',canonical='',parent_title='',parent_desc='',parent_image='',updated=? WHERE user_id=? AND id=? AND deleted=0`,
 		time.Now().Unix(), userID, id)
 	if err != nil {
@@ -339,7 +396,7 @@ func (s *Space) DeletePost(userID, id int64) error {
 
 // PostsInThread returns the user's own live posts that belong to the thread rooted at root.
 func (s *Space) PostsInThread(userID int64, root string) ([]*Post, error) {
-	rows, err := s.db.Query(`SELECT `+postCols+` FROM posts WHERE user_id=? AND deleted=0 AND root=? ORDER BY created, id`, userID, root)
+	rows, err := s.db.Query(`SELECT `+postCols+` FROM posts WHERE user_id=? AND deleted=0 AND unpublished=0 AND root=? ORDER BY created, id`, userID, root)
 	if err != nil {
 		return nil, err
 	}

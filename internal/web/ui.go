@@ -212,6 +212,11 @@ func (s *Server) editor(w http.ResponseWriter, r *http.Request, q *req, status i
 		d.Parent = newParentCard(d.ReplyTo, d.PInfo)
 	}
 	d.Heading, d.Action, d.Button, d.Delete, d.Error = heading, action, button, del, errMsg
+	if d.NewPost = action == "/compose"; d.NewPost {
+		if ps, err := q.sp.UnpublishedPosts(q.host.ID, maxUnpublished); err == nil {
+			d.UnpublishedCount = len(ps)
+		}
+	}
 	d.Form.Title, d.Form.Markdown, d.Form.Keywords = title, markdown, feed.JoinKeywords(keywords)
 	d.PreviewKeywords = keywords
 	if strings.TrimSpace(markdown) != "" {
@@ -348,12 +353,12 @@ func (s *Server) compose(w http.ResponseWriter, r *http.Request, q *req) {
 	title, body, kws := strings.TrimSpace(r.FormValue("title")), r.FormValue("markdown"), feed.SplitKeywords(r.FormValue("keywords"))
 	slug := strings.TrimSpace(r.FormValue("slug"))
 	canon := formCanonical(r)
-	p, msg := s.create(r, q.host, title, body, slug, kws, canon, httpURL(r.FormValue("reply_to")), httpURL(r.FormValue("reply_feed")), parentFromForm(r))
+	p, msg := s.create(r, q.host, title, body, slug, kws, canon, httpURL(r.FormValue("reply_to")), httpURL(r.FormValue("reply_feed")), parentFromForm(r), r.FormValue("unpublished") == "1")
 	if msg != "" {
 		s.editor(w, r, q, http.StatusBadRequest, "New post", "/compose", "Publish", "", title, body, kws, msg, func(d *pageData) { d.Form.Slug, d.Form.Canonical = slug, canon })
 		return
 	}
-	if p.InReplyTo != "" { // a reply belongs to a conversation: back to the timeline, at the post it answers
+	if p.InReplyTo != "" && !p.Unpublished { // a reply belongs to a conversation: back to the timeline, at the post it answers
 		dest := timelineBack(r.FormValue("back"))
 		if dest == "" {
 			dest = "/timeline"
@@ -368,7 +373,7 @@ func (s *Server) ownPost(w http.ResponseWriter, r *http.Request, q *req) *store.
 	if !s.requireOwner(w, r, q) {
 		return nil
 	}
-	p, err := q.sp.PostBySlug(q.host.ID, r.PathValue("slug"))
+	p, err := q.sp.OwnPostBySlug(q.host.ID, r.PathValue("slug"))
 	if err != nil || p.Deleted {
 		http.NotFound(w, r)
 		return nil
@@ -379,7 +384,7 @@ func (s *Server) ownPost(w http.ResponseWriter, r *http.Request, q *req) *store.
 func (s *Server) editForm(w http.ResponseWriter, r *http.Request, q *req) {
 	if p := s.ownPost(w, r, q); p != nil {
 		path := "/posts/" + p.Slug
-		s.editor(w, r, q, http.StatusOK, "Edit post", path+"/edit", "Save", path+"/delete", p.Title, p.Markdown, p.Keywords, "", func(d *pageData) { d.Form.Canonical = p.Canonical })
+		s.editor(w, r, q, http.StatusOK, editHeading(p), path+"/edit", "Save", path+"/delete", p.Title, p.Markdown, p.Keywords, "", func(d *pageData) { d.Form.Canonical, d.Unpublished = p.Canonical, p.Unpublished })
 	}
 }
 
@@ -392,7 +397,11 @@ func (s *Server) edit(w http.ResponseWriter, r *http.Request, q *req) {
 	path := "/posts/" + p.Slug
 	canon := formCanonical(r)
 	if _, msg := s.update(r, q.host, p.ID, title, body, kws, canon); msg != "" {
-		s.editor(w, r, q, http.StatusBadRequest, "Edit post", path+"/edit", "Save", path+"/delete", title, body, kws, msg, func(d *pageData) { d.Form.Canonical = canon })
+		s.editor(w, r, q, http.StatusBadRequest, editHeading(p), path+"/edit", "Save", path+"/delete", title, body, kws, msg, func(d *pageData) { d.Form.Canonical, d.Unpublished = canon, p.Unpublished })
+		return
+	}
+	if p.Unpublished && r.FormValue("publish") == "1" { // saved; publishing is asked about first
+		http.Redirect(w, r, path+"/publish", http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/posts/"+p.Slug, http.StatusSeeOther)
@@ -407,12 +416,16 @@ func (s *Server) deleteForm(w http.ResponseWriter, r *http.Request, q *req) {
 		http.Error(w, err.Error(), 500)
 		return
 	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	dest := "/"
+	if p.Unpublished {
+		dest = "/unpublished"
+	}
+	http.Redirect(w, r, dest, http.StatusSeeOther)
 }
 
-// create validates, renders and stores a new post, and for a reply, links it into its thread
-// and queues a Webmention to the parent. msg is a user-facing validation error.
-func (s *Server) create(r *http.Request, u *store.User, title, markdown, slug string, keywords []string, canonical, replyTo, replyFeed string, parent feed.ParentInfo) (*store.Post, string) {
+// create validates, renders and stores a new post, and for a reply, links it into its thread.
+// Unless it is saved unpublished, it is then sent out (see announce). msg is a user-facing validation error.
+func (s *Server) create(r *http.Request, u *store.User, title, markdown, slug string, keywords []string, canonical, replyTo, replyFeed string, parent feed.ParentInfo, unpublished bool) (*store.Post, string) {
 	if strings.TrimSpace(markdown) == "" {
 		return nil, "Write something first."
 	}
@@ -424,7 +437,7 @@ func (s *Server) create(r *http.Request, u *store.User, title, markdown, slug st
 	if err != nil {
 		return nil, err.Error()
 	}
-	n := store.NewPost{UserID: u.ID, Title: title, Markdown: markdown, HTML: html, Keywords: keywords, Slug: slug, Canonical: canonical}
+	n := store.NewPost{UserID: u.ID, Title: title, Markdown: markdown, HTML: html, Keywords: keywords, Slug: slug, Canonical: canonical, Unpublished: unpublished}
 	if replyTo != "" {
 		if parent.Empty() {
 			parent = s.parentSnapshot(r, reqOf(r), replyTo)
@@ -440,12 +453,21 @@ func (s *Server) create(r *http.Request, u *store.User, title, markdown, slug st
 		}
 		return nil, err.Error()
 	}
+	if !p.Unpublished {
+		s.announce(r, p)
+	}
+	return p, ""
+}
+
+// announce sends a post that has just become public on its way: a Webmention to what it replies to, the fediverse,
+// and the readers of the feed on this server.
+func (s *Server) announce(r *http.Request, p *store.Post) {
+	s.items.drop(s.postURL(r, p.ID))
 	if p.InReplyTo != "" {
 		s.notify(reqOf(r).sp, s.postURL(r, p.ID), p.InReplyTo)
 	}
 	s.federate(r, p, "create")
 	s.refreshOwnFeed(r)
-	return p, ""
 }
 
 // maxCanonical is the longest canonical address accepted.
@@ -499,6 +521,9 @@ func (s *Server) update(r *http.Request, u *store.User, id int64, title, markdow
 	if err != nil {
 		return nil, err.Error()
 	}
+	if p.Unpublished { // nobody has it: there is nobody to tell
+		return p, ""
+	}
 	s.items.drop(s.postURL(r, p.ID))
 	if p.InReplyTo != "" {
 		s.notify(reqOf(r).sp, s.postURL(r, p.ID), p.InReplyTo)
@@ -512,6 +537,9 @@ func (s *Server) update(r *http.Request, u *store.User, id int64, title, markdow
 func (s *Server) deletePost(r *http.Request, u *store.User, p *store.Post) error {
 	if err := reqOf(r).sp.DeletePost(u.ID, p.ID); err != nil {
 		return err
+	}
+	if p.Unpublished {
+		return nil
 	}
 	s.items.drop(s.postURL(r, p.ID))
 	if p.InReplyTo != "" {

@@ -261,6 +261,17 @@ b.addEventListener('click',function(){if(navigator.clipboard&&navigator.clipboar
 <p class="p-content">{{.Like.Author}} liked
 <a class="u-like-of" href="{{.Like.Target}}">{{.Like.Target}}</a></p>{{if .Like.Card}}{{template "parentcard" .Like.Card}}{{end}}</article>
 {{template "foot"}}{{end}}
+{{define "unpublished"}}{{template "head" .}}{{range .Posts}}{{if $.Confirming}}<h2>Publish this post?</h2>
+<p>Anyone will be able to read it. It goes out to your feed and followers{{if .InReplyTo}}, and the post it replies to is told{{end}}. A published post cannot be made unpublished again, only removed.</p>{{else}}<p class="pending"><strong>Not published.</strong> Only you can see this.</p>{{end}}
+<article>{{if .Title}}<h2>{{.Title}}</h2>{{end}}
+{{if .InReplyTo}}{{if .Parent}}<p><small>In reply to</small></p>{{template "parentcard" .Parent}}{{else}}<p><small>In reply to <a href="{{.InReplyTo}}">{{.InReplyTo}}</a></small></p>{{end}}{{end}}
+<div>{{.HTML}}</div>
+{{if .Canonical}}<p class="repost"><small>Originally published at <a href="{{.Canonical}}">{{.CanonicalHost}}</a></small></p>{{end}}
+{{if .Keywords}}<p class="kw">{{range .Keywords}}<span>{{.}}</span>{{end}}</p>{{end}}</article>
+{{if $.Confirming}}<form method="post" action="{{.URL}}/publish"><p><button>Publish</button> <a href="{{.URL}}">Not now</a></p></form>{{else}}<p><a href="{{.URL}}/edit">Edit</a> · <a href="{{.URL}}/publish">Publish…</a> · <a href="/unpublished">All not published</a></p>{{end}}{{end}}{{template "foot"}}{{end}}
+{{define "unpublishedlist"}}{{template "head" .}}<h2>Not published</h2>
+<p><small>Only you can see these.</small></p>
+{{if .Posts}}<ul>{{range .Posts}}<li><a href="{{.URL}}">{{.Title}}</a> <small>saved <time datetime="{{.ISO}}" title="{{.Date}}">{{.Ago}}</time></small></li>{{end}}</ul>{{else}}<p>Nothing here. To keep a post to yourself, choose “Save without publishing” when you <a href="/compose">compose</a> it.</p>{{end}}{{template "foot"}}{{end}}
 {{define "tombstone"}}{{template "head" .}}<p>This post was removed by its author.</p>{{template "foot"}}{{end}}
 {{define "login"}}{{template "head" .}}<form method="post" action="/login">{{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}
 <h2>Log in to {{.Author}}</h2>{{if .Error}}<p class="err">{{.Error}}</p>{{end}}
@@ -401,12 +412,12 @@ document.querySelectorAll('form.react').forEach(function(f){
 <button type="button" id="keepimgs" title="Fetch the pictures this post shows from other sites and keep them here" hidden>Copy images</button> <small><a href="/images">Your images</a></small> <small id="imgmsg" role="status"></small></p>
 <label class="adv">Keywords (optional, separated by commas) <input type="text" name="keywords" value="{{.Form.Keywords}}" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="travel, open source, weekend project"></label>
 {{if not .Delete}}<label class="adv">Address <input type="text" name="slug" id="slug" value="{{.Form.Slug}}" maxlength="80"{{if .SlugAuto}} data-auto="1"{{end}} autocapitalize="off" autocorrect="off" spellcheck="false"></label>
-<p class="adv"><small>The end of the post's link. It follows your title or first sentence until you change it, and cannot be changed once the post is published. A short code is added to make it yours alone.</small></p>{{end}}
+<p class="adv"><small>The end of the post's link. It follows your title or first sentence until you change it, and cannot be changed once the post is saved or published. A short code is added to make it yours alone.</small></p>{{end}}
 <p class="adv"><label><input type="checkbox" id="repost" name="repost" value="1"{{if .Form.Canonical}} checked{{end}}> This is a repost (it first appeared somewhere else)</label></p>
 <label class="adv repostfield">Canonical link <input type="text" name="canonical" value="{{.Form.Canonical}}" inputmode="url" maxlength="2000" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://example.com/the-original-post"></label>
 <p class="adv repostfield"><small>The address of the original. This post will say where it first appeared, and its feed and page will point at it.</small></p>
 <p class="advrow"><label><input type="checkbox" id="adv"{{if .Advanced}} checked{{end}}> Advanced</label> <small>title, keywords, address, repost link and Markdown help</small></p>
-<p><button>{{.Button}}</button></p></form>
+<p><button>{{.Button}}</button>{{if .NewPost}} <button class="linkbtn" name="unpublished" value="1">Save without publishing</button>{{end}}{{if .Unpublished}} <button class="linkbtn" name="publish" value="1">Publish…</button>{{end}}</p>{{if and .NewPost .UnpublishedCount}}<p><small><a href="/unpublished">{{.UnpublishedCount}} not published</a></small></p>{{end}}</form>
 <h3>Preview</h3>
 <article id="preview" class="h-entry"><h3 id="preview-title"{{if not .Form.Title}} hidden{{end}}>{{.Form.Title}}</h3><div id="preview-body">{{if .Preview}}{{.Preview}}{{else}}<p class="empty">Nothing to preview yet.</p>{{end}}</div>
 <p class="kw" id="preview-kw"{{if not .PreviewKeywords}} hidden{{end}}>{{range .PreviewKeywords}}<span>{{.}}</span>{{end}}</p></article>
@@ -561,6 +572,10 @@ type pageData struct {
 	LikesToggle                          string
 	Form                                 struct{ Title, Markdown, Keywords, Slug, Canonical string }
 	SlugAuto                             bool // the address is the suggestion, to follow the title and text until it is reworded
+	NewPost                              bool // the editor writes a new post, which may be saved without publishing it
+	Unpublished                          bool // the editor holds an unpublished post
+	UnpublishedCount                     int  // how many posts wait unpublished (the editor's link to them)
+	Confirming                           bool // the unpublished post's page asks whether to publish it
 }
 
 func (s *Server) data(r *http.Request, q *req, title string) pageData {
@@ -705,6 +720,13 @@ func postID(r *http.Request) (int64, bool) {
 func (s *Server) permalink(w http.ResponseWriter, r *http.Request, q *req) {
 	p, err := q.sp.PostBySlug(q.host.ID, r.PathValue("slug"))
 	if err != nil {
+		// an unpublished post is there for its author, signed in, and for nobody else
+		if q.owner {
+			if own, err := q.sp.OwnPostBySlug(q.host.ID, r.PathValue("slug")); err == nil && own.Unpublished {
+				s.showUnpublished(w, r, q, own, false)
+				return
+			}
+		}
 		http.NotFound(w, r)
 		return
 	}

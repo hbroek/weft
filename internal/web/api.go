@@ -101,7 +101,7 @@ func (s *Server) apiCreate(w http.ResponseWriter, r *http.Request, q *req) {
 	if in.Context != nil {
 		parent = feed.ParentInfo{Title: in.Context.Title, Description: in.Context.Description, Image: in.Context.Image}
 	}
-	p, msg := s.create(r, q.host, in.Title, in.Markdown, in.Slug, feed.Keywords(in.Keywords), in.Canonical, httpURL(in.InReplyTo), httpURL(in.InReplyToFeed), parent)
+	p, msg := s.create(r, q.host, in.Title, in.Markdown, in.Slug, feed.Keywords(in.Keywords), in.Canonical, httpURL(in.InReplyTo), httpURL(in.InReplyToFeed), parent, false)
 	if msg != "" {
 		http.Error(w, msg, http.StatusBadRequest)
 		return

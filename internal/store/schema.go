@@ -577,3 +577,9 @@ func spaceV11(tx *sql.Tx) error {
 	}
 	return nil
 }
+
+// spaceV12 marks the posts that are not published: only their author sees them. Every post made before is published.
+func spaceV12(tx *sql.Tx) error {
+	_, err := tx.Exec(`ALTER TABLE posts ADD COLUMN unpublished INTEGER NOT NULL DEFAULT 0`)
+	return err
+}

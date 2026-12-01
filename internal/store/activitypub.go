@@ -99,7 +99,7 @@ func (s *Space) APDisable(userID int64) error {
 
 // PostCount is how many posts the user has that are not removed.
 func (s *Space) PostCount(userID int64) (n int) {
-	s.db.QueryRow(`SELECT COUNT(*) FROM posts WHERE user_id=? AND deleted=0`, userID).Scan(&n)
+	s.db.QueryRow(`SELECT COUNT(*) FROM posts WHERE user_id=? AND deleted=0 AND unpublished=0`, userID).Scan(&n)
 	return n
 }
 

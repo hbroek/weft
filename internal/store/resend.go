@@ -15,7 +15,7 @@ type Outgoing struct {
 // when the account has moved to a new address, or has been removed.
 func (s *Space) Outgoing(userID int64) ([]Outgoing, error) {
 	var out []Outgoing
-	rows, err := s.db.Query(`SELECT slug,in_reply_to FROM posts WHERE user_id=? AND deleted=0 AND in_reply_to!='' ORDER BY id`, userID)
+	rows, err := s.db.Query(`SELECT slug,in_reply_to FROM posts WHERE user_id=? AND deleted=0 AND unpublished=0 AND in_reply_to!='' ORDER BY id`, userID)
 	if err != nil {
 		return nil, err
 	}
