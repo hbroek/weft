@@ -36,6 +36,10 @@ type postReq struct {
 	// Context is optional: what the parent page looked like (title, description, image), for a reply
 	// to a page that publishes no feed. It is published as attributes of weft:context.
 	Context *postContext `json:"context"`
+	// Publish: false saves a new post without publishing it. Only an explicit true publishes a saved one: leaving it
+	// out changes nothing, so an editor that does not know about unpublished posts cannot publish one by saving it.
+	// A post that is published cannot be unpublished again. (Left out of a new post, it is published, as always.)
+	Publish *bool `json:"publish"`
 }
 
 type postContext struct {
@@ -101,7 +105,7 @@ func (s *Server) apiCreate(w http.ResponseWriter, r *http.Request, q *req) {
 	if in.Context != nil {
 		parent = feed.ParentInfo{Title: in.Context.Title, Description: in.Context.Description, Image: in.Context.Image}
 	}
-	p, msg := s.create(r, q.host, in.Title, in.Markdown, in.Slug, feed.Keywords(in.Keywords), in.Canonical, httpURL(in.InReplyTo), httpURL(in.InReplyToFeed), parent, false)
+	p, msg := s.create(r, q.host, in.Title, in.Markdown, in.Slug, feed.Keywords(in.Keywords), in.Canonical, httpURL(in.InReplyTo), httpURL(in.InReplyToFeed), parent, in.Publish != nil && !*in.Publish)
 	if msg != "" {
 		http.Error(w, msg, http.StatusBadRequest)
 		return
@@ -109,12 +113,13 @@ func (s *Server) apiCreate(w http.ResponseWriter, r *http.Request, q *req) {
 	s.reply(w, r, http.StatusCreated, p.ID)
 }
 
-// postByRef finds the host user's post that ref names: its number, or its slug (the end of its address).
+// postByRef finds the host user's post that ref names: its number, or its slug (the end of its address). It
+// finds an unpublished post too, so a caller that may show the post to a reader checks Unpublished and mayEdit.
 func (s *Server) postByRef(q *req, ref string) (*store.Post, error) {
 	if id, err := strconv.ParseInt(ref, 10, 64); err == nil {
-		return q.sp.Post(q.host.ID, id)
+		return q.sp.OwnPost(q.host.ID, id)
 	}
-	return q.sp.PostBySlug(q.host.ID, ref)
+	return q.sp.OwnPostBySlug(q.host.ID, ref)
 }
 
 func (s *Server) apiUpdate(w http.ResponseWriter, r *http.Request, q *req) {
@@ -131,6 +136,10 @@ func (s *Server) apiUpdate(w http.ResponseWriter, r *http.Request, q *req) {
 		http.Error(w, "the document is post "+itoa(id)+", not post "+itoa(p.ID), http.StatusConflict)
 		return
 	}
+	if !p.Unpublished && in.Publish != nil && !*in.Publish {
+		http.Error(w, "a post that is published cannot be unpublished", http.StatusConflict)
+		return
+	}
 	if in.Slug != "" && in.Slug != p.Slug { // the address is chosen once, when the post is made
 		http.Error(w, "the address of a post cannot be changed: this one is "+p.Slug, http.StatusConflict)
 		return
@@ -142,6 +151,16 @@ func (s *Server) apiUpdate(w http.ResponseWriter, r *http.Request, q *req) {
 		}
 		http.Error(w, msg, code)
 		return
+	}
+	if p.Unpublished && in.Publish != nil && *in.Publish { // the one way to publish: publish: true, said in so many words
+		pub, err := q.sp.Publish(q.host.ID, p.ID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) { // not found: published a moment ago by another call
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		if err == nil {
+			s.announce(r, pub)
+		}
 	}
 	s.reply(w, r, http.StatusOK, p.ID)
 }
@@ -174,13 +193,14 @@ type postJSON struct {
 	InReplyTo     string       `json:"in_reply_to,omitempty"`
 	InReplyToFeed string       `json:"in_reply_to_feed,omitempty"`
 	Context       *postContext `json:"context,omitempty"`
+	Publish       bool         `json:"publish"` // false: saved, not published, and Published is when it was saved
 	Published     time.Time    `json:"published"`
 	Updated       *time.Time   `json:"updated,omitempty"`
 }
 
 func (s *Server) postJSON(r *http.Request, p *store.Post, body bool) postJSON {
 	j := postJSON{ID: p.ID, URL: s.base(r) + "/posts/" + p.Slug, Title: p.Title, Keywords: p.Keywords, Canonical: p.Canonical,
-		InReplyTo: p.InReplyTo, InReplyToFeed: p.InReplyToFeed, Published: p.Created, Updated: p.Updated}
+		InReplyTo: p.InReplyTo, InReplyToFeed: p.InReplyToFeed, Publish: !p.Unpublished, Published: p.Created, Updated: p.Updated}
 	if body {
 		j.Markdown = p.Markdown
 	}
@@ -211,7 +231,7 @@ func (s *Server) apiGetPost(w http.ResponseWriter, r *http.Request, q *req) {
 		return
 	}
 	p, err := s.postByRef(q, r.PathValue("ref"))
-	if err != nil || p.Deleted {
+	if err != nil || p.Deleted || (p.Unpublished && !s.mayEdit(r, q)) { // an unpublished post is for a token that may post
 		http.NotFound(w, r)
 		return
 	}
@@ -242,6 +262,23 @@ func (s *Server) apiListPosts(w http.ResponseWriter, r *http.Request, q *req) {
 			return
 		}
 		limit = n
+	}
+	if r.FormValue("unpublished") == "1" { // the drafts, and only the drafts: for a token that may post, and not paged
+		if !s.mayEdit(r, q) {
+			http.Error(w, "the unpublished posts are listed for a token that may post", http.StatusForbidden)
+			return
+		}
+		drafts, err := q.sp.UnpublishedPosts(q.host.ID, limit)
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		out := make([]postJSON, 0, len(drafts))
+		for _, p := range drafts {
+			out = append(out, s.postJSON(r, p, false))
+		}
+		writeJSON(w, http.StatusOK, out)
+		return
 	}
 	before := int64(0)
 	if v := r.FormValue("before"); v != "" {

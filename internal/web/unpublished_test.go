@@ -89,7 +89,8 @@ func TestAnUnpublishedPostIsNowherePublic(t *testing.T) {
 		t.Errorf("liked-by names it: %d", w.Code)
 	}
 
-	// The API, as it is: it neither lists, reads, changes nor removes an unpublished post.
+	// The API lists no unpublished post, and without a token it reads, changes and removes none (what a token that may
+	// post can do is in TestDraftsThroughTheAPI).
 	if w := do(s, "GET", alice, "/api/posts", tok, ""); strings.Contains(w.Body.String(), "Hushword") {
 		t.Errorf("the API lists it: %s", w.Body)
 	}
@@ -98,8 +99,8 @@ func TestAnUnpublishedPostIsNowherePublic(t *testing.T) {
 		{"PUT", "/api/posts/" + p.Slug, `{"markdown":"changed"}`}, {"PUT", path, "changed"},
 		{"DELETE", "/api/posts/" + p.Slug, ""}, {"DELETE", path, ""},
 	} {
-		if w := do(s, c.method, alice, c.path, tok, c.body); w.Code != http.StatusNotFound {
-			t.Errorf("%s %s: %d %s", c.method, c.path, w.Code, w.Body)
+		if w := do(s, c.method, alice, c.path, "", c.body); w.Code != http.StatusUnauthorized && w.Code != http.StatusNotFound {
+			t.Errorf("%s %s without a token: %d %s", c.method, c.path, w.Code, w.Body)
 		}
 	}
 
@@ -272,5 +273,148 @@ func TestSavingPublishingAndDeletingAnUnpublishedPost(t *testing.T) {
 	}
 	if n := queued(); n != sent {
 		t.Errorf("deleting an unpublished post queued something: %d", n)
+	}
+}
+
+// An app saves a post as a draft, edits it, reads it back and publishes it, with `publish` and nothing else: leaving
+// the key out never publishes, and only a token that may post sees a draft.
+func TestDraftsThroughTheAPI(t *testing.T) {
+	s, tok := setup(t)
+	s.cfg.OAuth = true
+	s.cfg.ActivityPub = true
+	sp, release, err := s.st.Space("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	uid := sp.UID()
+	if _, err := sp.APEnable(uid, "http://"+alice+"/"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sp.APAddFollower(uid, store.APFollower{Actor: "https://far.example/users/bo", Inbox: "https://far.example/inbox"}); err != nil {
+		t.Fatal(err)
+	}
+	queued := func() (n int) {
+		for _, dir := range []string{store.QueueOut, store.QueueAP} {
+			items, _ := sp.DueQueue(dir, 100)
+			n += len(items)
+		}
+		return n
+	}
+	reader, _ := s.st.AddOAuthClient(store.OAuthClient{Name: "Reader", RedirectURIs: []string{"https://app.example/cb"}})
+	readTok := tokenWith(t, s, reader, "alice", "read")
+	md := func(method, path, tk, doc string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://"+alice+path, strings.NewReader(doc))
+		r.Header.Set("Authorization", "Bearer "+tk)
+		r.Header.Set("Accept", "text/markdown")
+		if doc != "" {
+			r.Header.Set("Content-Type", "text/markdown")
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w
+	}
+
+	// an unpublished post, by JSON
+	w := do(s, "POST", alice, "/api/posts", tok, `{"title":"Later","markdown":"Not yet.","publish":false}`)
+	if w.Code != 201 {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	loc := strings.TrimPrefix(w.Header().Get("Location"), "http://"+alice)
+	slug := strings.TrimPrefix(loc, "/posts/")
+	if p, err := sp.OwnPostBySlug(uid, slug); err != nil || !p.Unpublished {
+		t.Fatalf("the post is not a draft: %v", err)
+	}
+	if queued() != 0 {
+		t.Errorf("something was sent for a draft")
+	}
+	if w := do(s, "GET", alice, loc, "", ""); w.Code != 404 {
+		t.Errorf("a draft answers the public: %d", w.Code)
+	}
+	if w := md("GET", loc, "", ""); w.Code != 404 {
+		t.Errorf("a draft is a document for anyone: %d", w.Code)
+	}
+	if w := md("GET", loc, readTok, ""); w.Code != 404 {
+		t.Errorf("a token that may only read sees a draft: %d", w.Code)
+	}
+	if w := do(s, "GET", alice, "/api/posts/"+slug, readTok, ""); w.Code != 404 {
+		t.Errorf("a read-only token gets a draft from the API: %d", w.Code)
+	}
+
+	// the owner's token: the document says published: false and has no pubDate
+	doc := md("GET", loc, tok, "")
+	if doc.Code != 200 || !strings.Contains(doc.Body.String(), "published: false\n") || strings.Contains(doc.Body.String(), "pubDate:") {
+		t.Fatalf("document of a draft: %d %s", doc.Code, doc.Body)
+	}
+	if w := do(s, "GET", alice, "/api/posts/"+slug, tok, ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"publish":false`) {
+		t.Errorf("JSON of a draft: %d %s", w.Code, w.Body)
+	}
+
+	// lists: the public list leaves it out, `unpublished=1` is for a token that may post
+	if w := do(s, "GET", alice, "/api/posts", tok, ""); strings.Contains(w.Body.String(), slug) {
+		t.Errorf("the list shows a draft: %s", w.Body)
+	}
+	if w := do(s, "GET", alice, "/api/posts?unpublished=1", readTok, ""); w.Code != 403 {
+		t.Errorf("a read-only token lists the drafts: %d", w.Code)
+	}
+	if w := do(s, "GET", alice, "/api/posts?unpublished=1", tok, ""); w.Code != 200 || !strings.Contains(w.Body.String(), slug) {
+		t.Errorf("drafts list: %d %s", w.Code, w.Body)
+	}
+
+	// saving the document back as it was read keeps it a draft, and so does leaving the key out
+	edited := strings.Replace(doc.Body.String(), "Not yet.", "Not yet, but soon.", 1)
+	if w := md("PUT", loc, tok, edited); w.Code != 200 {
+		t.Fatalf("save: %d %s", w.Code, w.Body)
+	}
+	if w := md("PUT", loc, tok, strings.Replace(edited, "published: false\n", "", 1)); w.Code != 200 {
+		t.Fatalf("save without the key: %d %s", w.Code, w.Body)
+	}
+	if p, _ := sp.OwnPostBySlug(uid, slug); !p.Unpublished || !strings.Contains(p.Markdown, "soon") || queued() != 0 {
+		t.Fatalf("a save published it, or lost the change: %+v, %d queued", p, queued())
+	}
+	if w := md("PUT", loc, tok, strings.Replace(edited, "published: false", "published: maybe", 1)); w.Code != 400 {
+		t.Errorf("published: maybe: %d", w.Code)
+	}
+
+	// a file read from an older Weft has the date under this key: it is ignored, not taken for a yes
+	if w := md("PUT", loc, tok, strings.Replace(edited, "published: false", "published: 2026-11-21T09:30:00Z", 1)); w.Code != 200 {
+		t.Errorf("a date under published: %d %s", w.Code, w.Body)
+	}
+	if p, _ := sp.OwnPostBySlug(uid, slug); !p.Unpublished {
+		t.Fatalf("a date published it")
+	}
+	// publishing: published: true, said so
+	if w := md("PUT", loc, tok, strings.Replace(edited, "published: false", "published: true", 1)); w.Code != 200 {
+		t.Fatalf("publish: %d %s", w.Code, w.Body)
+	}
+	if p, err := sp.PostBySlug(uid, slug); err != nil || p.Unpublished {
+		t.Fatalf("not published: %v", err)
+	}
+	if queued() == 0 {
+		t.Errorf("nothing was sent for the post that was published")
+	}
+	if d := md("GET", loc, tok, ""); !strings.Contains(d.Body.String(), "published: true\npubDate: ") || !strings.Contains(d.Body.String(), " GMT\n") {
+		t.Errorf("document of a published post: %s", d.Body)
+	}
+	if w := do(s, "GET", alice, loc, "", ""); w.Code != 200 {
+		t.Errorf("a published post answers %d", w.Code)
+	}
+	// and it stays published: no way back, and the same call again changes nothing
+	if w := do(s, "PUT", alice, "/api/posts/"+slug, tok, `{"markdown":"x","publish":false}`); w.Code != 409 {
+		t.Errorf("a published post made a draft: %d", w.Code)
+	}
+	if w := do(s, "PUT", alice, "/api/posts/"+slug, tok, `{"markdown":"Still here.","publish":true}`); w.Code != 200 {
+		t.Errorf("publish: true on a published post: %d", w.Code)
+	}
+
+	// a draft can be deleted for good, and nothing is sent
+	before := queued()
+	w = do(s, "POST", alice, "/api/posts", tok, `{"markdown":"Never mind.","publish":false}`)
+	loc2 := strings.TrimPrefix(w.Header().Get("Location"), "http://"+alice)
+	if w := do(s, "DELETE", alice, "/api"+loc2, tok, ""); w.Code != 204 {
+		t.Fatalf("delete: %d", w.Code)
+	}
+	if w := do(s, "GET", alice, "/api"+loc2, tok, ""); w.Code != 404 || queued() != before {
+		t.Errorf("deleted draft: %d, %d queued after %d", w.Code, queued(), before)
 	}
 }

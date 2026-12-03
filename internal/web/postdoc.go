@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 //	title: Hello
 //	keywords: [weft, reading]
 //	canonical: https://example.org/original
+//	published: false
 //	---
 //	The body.
 //
@@ -139,6 +141,11 @@ func fillDoc(in *postReq, id *int64, lines []string) error {
 	if in.Canonical, err = one("canonical"); err != nil {
 		return err
 	}
+	if in.Canonical == "" { // canonical_url is another name for it (dev.to and others); Weft's own wins when both say something
+		if in.Canonical, err = one("canonical_url"); err != nil {
+			return err
+		}
+	}
 	if in.InReplyTo, err = one("in_reply_to"); err != nil {
 		return err
 	}
@@ -146,6 +153,26 @@ func fillDoc(in *postReq, id *int64, lines []string) error {
 		return err
 	}
 	in.Title = strings.TrimSpace(in.Title)
+	if e := entries["published"]; e != nil {
+		v, err := one("published")
+		if err != nil {
+			return err
+		}
+		switch strings.ToLower(v) {
+		case "true":
+			t := true
+			in.Publish = &t
+		case "false":
+			f := false
+			in.Publish = &f
+		case "":
+		default:
+			// documents read before this key said true or false carried the post's date here: that is ignored
+			if !yamlDate.MatchString(v) {
+				return docError{e.line, "published must be true or false"}
+			}
+		}
+	}
 	if e := entries["id"]; e != nil {
 		v, err := one("id")
 		if err != nil {
@@ -157,12 +184,14 @@ func fillDoc(in *postReq, id *int64, lines []string) error {
 			return docError{e.line, "id must be a number"}
 		}
 	}
-	if e := entries["keywords"]; e != nil {
-		k, err := keywordList(e)
-		if err != nil {
-			return docError{e.line, "keywords: " + err.Error()}
+	for _, key := range []string{"keywords", "tags"} { // tags is another name: used when keywords is missing or empty
+		if e := entries[key]; e != nil && len(in.Keywords) == 0 {
+			k, err := keywordList(e)
+			if err != nil {
+				return docError{e.line, key + ": " + err.Error()}
+			}
+			in.Keywords = k
 		}
-		in.Keywords = k
 	}
 	if e := entries["context"]; e != nil {
 		if e.val != "" && e.val != "{}" && e.val != "~" && e.val != "null" {
@@ -397,7 +426,12 @@ func postDoc(p *store.Post, url string) string {
 			}
 		}
 	}
-	fmt.Fprintf(&b, "published: %s\n", p.Created.UTC().Format(time.RFC3339))
+	if p.Unpublished { // saved, not published: saving it back keeps it so
+		b.WriteString("published: false\n")
+	} else {
+		// pubDate is the date as RSS writes it
+		fmt.Fprintf(&b, "published: true\npubDate: %s\n", p.Created.UTC().Format(http.TimeFormat))
+	}
 	if p.Updated != nil {
 		fmt.Fprintf(&b, "updated: %s\n", p.Updated.UTC().Format(time.RFC3339))
 	}

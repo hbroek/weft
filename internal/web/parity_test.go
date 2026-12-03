@@ -196,7 +196,7 @@ var (
 	reSlug  = regexp.MustCompile(`(/posts/[a-z0-9-]+)\.[a-z0-9]{4}\b`)
 	reSlugL = regexp.MustCompile(`(?m)^(slug: [a-z0-9-]+)\.[a-z0-9]{4}$`) // a post's document names its address
 	reUUID  = regexp.MustCompile(`urn:uuid:[0-9a-f-]{36}`)
-	reRFC   = regexp.MustCompile(`[A-Z][a-z]{2}, \d\d [A-Z][a-z]{2} \d{4} \d\d:\d\d:\d\d [+-]\d{4}`)
+	reRFC   = regexp.MustCompile(`[A-Z][a-z]{2}, \d\d [A-Z][a-z]{2} \d{4} \d\d:\d\d:\d\d ([+-]\d{4}|GMT)`)
 	reISO   = regexp.MustCompile(`\d{4}-\d\d-\d\d[T ][\d:]+(Z|[+-]\d\d:?\d\d)?`)
 	reAgo   = regexp.MustCompile(`\b(just now|\d+ (sec|secs|min|mins|hr|hrs|hours?|days?) ago)\b`)
 	reHuman = regexp.MustCompile(`[A-Z][a-z]{2} \d{1,2}, \d{4}(,? \d{1,2}:\d\d( ?[AP]M)?)?`)

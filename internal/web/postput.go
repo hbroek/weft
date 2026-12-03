@@ -61,7 +61,7 @@ func (s *Server) putPost(w http.ResponseWriter, r *http.Request, q *req) {
 	if !s.apiAuth(w, r, q) {
 		return
 	}
-	p, err := q.sp.PostBySlug(q.host.ID, r.PathValue("slug"))
+	p, err := q.sp.OwnPostBySlug(q.host.ID, r.PathValue("slug"))
 	if err != nil || p.Deleted {
 		http.NotFound(w, r)
 		return
@@ -89,7 +89,7 @@ func (s *Server) removePost(w http.ResponseWriter, r *http.Request, q *req) {
 	if !s.apiAuth(w, r, q) {
 		return
 	}
-	p, err := q.sp.PostBySlug(q.host.ID, r.PathValue("slug"))
+	p, err := q.sp.OwnPostBySlug(q.host.ID, r.PathValue("slug"))
 	if err != nil || p.Deleted {
 		http.NotFound(w, r)
 		return

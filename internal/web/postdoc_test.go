@@ -90,7 +90,8 @@ func TestDocumentRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatalf("post %d: %v\n%s", p.ID, err, doc)
 		}
-		want := postReq{Title: strings.TrimSpace(p.Title), Markdown: p.Markdown, Canonical: p.Canonical, InReplyTo: p.InReplyTo, InReplyToFeed: p.InReplyToFeed, Keywords: feed.Keywords(p.Keywords)}
+		published := true // a post that is public says so
+		want := postReq{Title: strings.TrimSpace(p.Title), Markdown: p.Markdown, Canonical: p.Canonical, InReplyTo: p.InReplyTo, InReplyToFeed: p.InReplyToFeed, Keywords: feed.Keywords(p.Keywords), Publish: &published}
 		if !p.Parent.Empty() {
 			want.Context = &postContext{p.Parent.Title, p.Parent.Description, p.Parent.Image}
 		}
@@ -252,6 +253,21 @@ func TestReplyDocumentKeepsItsContext(t *testing.T) {
 	for _, want := range []string{"in_reply_to: https://other.example/page\n", "context:\n  title: The page\n  description: What it says\n"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("reply document lacks %q:\n%s", want, doc)
+		}
+	}
+}
+
+// tags and canonical_url are other names for keywords and canonical; Weft's own win when they say something, and an
+// empty one (as in the template) does not hide the other.
+func TestDocumentAliases(t *testing.T) {
+	for _, c := range []struct{ front, keywords, canonical string }{
+		{"tags: Tech,markdownweb\ncanonical_url: https://blog.example/a/", "Tech|markdownweb", "https://blog.example/a/"},
+		{"keywords: []\ntags: [x, y]\ncanonical: \ncanonical_url: https://blog.example/a/", "x|y", "https://blog.example/a/"},
+		{"tags: x\nkeywords: [own]\ncanonical_url: https://other.example/\ncanonical: https://own.example/", "own", "https://own.example/"},
+	} {
+		in, _, err := parseDoc("---\n" + c.front + "\n---\nBody\n")
+		if err != nil || strings.Join(in.Keywords, "|") != c.keywords || in.Canonical != c.canonical {
+			t.Errorf("%q: %v %q %v", c.front, in.Keywords, in.Canonical, err)
 		}
 	}
 }

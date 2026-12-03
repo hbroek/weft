@@ -727,6 +727,13 @@ func (s *Server) permalink(w http.ResponseWriter, r *http.Request, q *req) {
 				return
 			}
 		}
+		// an editor with a token that may post reads its draft as a document
+		if own, err := q.sp.OwnPostBySlug(q.host.ID, r.PathValue("slug")); err == nil && own.Unpublished &&
+			negotiate(r.Header.Get("Accept")) == "markdown" && s.mayEdit(r, q) {
+			base := s.base(r)
+			s.postDocument(w, r, q, own.Slug, absMedia(postDoc(own, base+"/posts/"+own.Slug), base))
+			return
+		}
 		http.NotFound(w, r)
 		return
 	}

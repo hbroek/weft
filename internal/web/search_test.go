@@ -104,4 +104,8 @@ func TestBonbonFileAndItsTemplateMakeAPost(t *testing.T) {
 	if rec.Code != 201 || !strings.Contains(rec.Header().Get("Location"), "/posts/from-the-template.") {
 		t.Fatalf("create: %d %v %s", rec.Code, rec.Header(), rec.Body)
 	}
+	// the template says published: false, so what it makes is saved, not published
+	if w := do(s, "GET", alice, rec.Header().Get("Location")[strings.Index(rec.Header().Get("Location"), "/posts/"):], "", ""); w.Code != 404 {
+		t.Errorf("a post made from the template answers the public: %d", w.Code)
+	}
 }

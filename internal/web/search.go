@@ -140,8 +140,8 @@ func (d pageData) mdSearch(b *strings.Builder) {
 }
 
 // bonbonTemplate is the draft an editor starts a new post from: the keys of a post of one's own (not the reply keys), empty, with the
-// cursor going on the title.
-const bonbonTemplate = "---\ntitle: \nslug: \nkeywords: []\ncanonical: \n---\n\n"
+// cursor going on the title. It says published: false, so a new post is saved unpublished until the author sets it to true.
+const bonbonTemplate = "---\ntitle: \nslug: \nkeywords: []\ncanonical: \npublished: false\n---\n\n"
 
 // bonbon tells an editor how to search this site and what a new post starts from. It is only labels and
 // addresses, so it is public; the Allow header of the home page stays what says who may add a post.
