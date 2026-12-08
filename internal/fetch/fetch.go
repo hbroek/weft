@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -16,7 +17,23 @@ import (
 	"time"
 )
 
-const maxBody = 5 << 20
+// maxBody is the most a page or any other response may be, after decompression. A feed may be larger: a blog that
+// keeps every post whole in one file reaches several megabytes (one with 250 posts is 8 MB), so a response that
+// says it is a feed may be up to maxFeedBody.
+const (
+	maxBody     = 5 << 20
+	maxFeedBody = 16 << 20
+)
+
+// isFeedType is true for the content types feeds are served as.
+func isFeedType(ct string) bool {
+	mt, _, _ := mime.ParseMediaType(ct)
+	switch strings.ToLower(mt) {
+	case "application/rss+xml", "application/atom+xml", "application/xml", "text/xml", "application/feed+json", "application/json", "application/rdf+xml":
+		return true
+	}
+	return false
+}
 
 // StatusError is returned when a server answers with a non-200 status.
 type StatusError struct {
@@ -205,11 +222,15 @@ func (c *Client) get(ctx context.Context, rawurl, accept, etag, lastModified str
 		return nil, &StatusError{Code: resp.StatusCode, Op: "GET " + rawurl, Status: resp.Status,
 			RetryAfter: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	limit := int64(maxBody)
+	if isFeedType(resp.Header.Get("Content-Type")) {
+		limit = maxFeedBody
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(body) > maxBody {
+	if int64(len(body)) > limit {
 		return nil, errors.New("response too large")
 	}
 	return &Result{Header: resp.Header, Body: body, ContentType: resp.Header.Get("Content-Type"), URL: resp.Request.URL.String(),

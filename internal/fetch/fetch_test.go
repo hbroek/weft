@@ -69,3 +69,30 @@ func TestAddressesThatAreNotThePublicInternetAreRefused(t *testing.T) {
 		}
 	}
 }
+
+// A feed may be larger than a page: one blog with 250 whole posts in one file is 8 MB.
+func TestAFeedMayBeLargerThanAPage(t *testing.T) {
+	serve := func(ct string, n int) string {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", ct)
+			w.Write(make([]byte, n))
+		})).URL
+	}
+	c := New(true)
+	for _, k := range []struct {
+		ct      string
+		n       int
+		allowed bool
+	}{
+		{"application/xml", 8 << 20, true},
+		{"application/rss+xml; charset=utf-8", 15 << 20, true},
+		{"application/xml", 17 << 20, false},
+		{"text/html", 8 << 20, false},
+		{"text/html", 4 << 20, true},
+	} {
+		_, err := c.Get(context.Background(), serve(k.ct, k.n))
+		if (err == nil) != k.allowed {
+			t.Errorf("%s of %d MB: allowed = %v, err = %v", k.ct, k.n>>20, k.allowed, err)
+		}
+	}
+}
