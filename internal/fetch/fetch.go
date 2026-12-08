@@ -17,9 +17,11 @@ import (
 	"time"
 )
 
-// maxBody is the most a page or any other response may be, after decompression. A feed may be larger: a blog that
-// keeps every post whole in one file reaches several megabytes (one with 250 posts is 8 MB), so a response that
-// says it is a feed may be up to maxFeedBody.
+// maxBody is the most a page or any other response may be, after decompression. A feed that someone follows may be
+// larger: a blog that keeps every post whole in one file reaches several megabytes (one with 250 posts is 8 MB). Only
+// the calls that ask for it (GetFeed, GetFeedIf), for an address the owner chose to follow, accept up to maxFeedBody,
+// and then only for a response that says it is a feed: what a stranger's page, Webmention or actor makes the server
+// fetch stays at maxBody.
 const (
 	maxBody     = 5 << 20
 	maxFeedBody = 16 << 20
@@ -29,7 +31,7 @@ const (
 func isFeedType(ct string) bool {
 	mt, _, _ := mime.ParseMediaType(ct)
 	switch strings.ToLower(mt) {
-	case "application/rss+xml", "application/atom+xml", "application/xml", "text/xml", "application/feed+json", "application/json", "application/rdf+xml":
+	case "application/rss+xml", "application/atom+xml", "application/xml", "text/xml", "application/feed+json", "application/rdf+xml":
 		return true
 	}
 	return false
@@ -161,19 +163,30 @@ func (c *Client) Get(ctx context.Context, rawurl string) (*Result, error) {
 
 // GetAs is Get with an explicit Accept header, for asking a URL for one particular representation.
 func (c *Client) GetAs(ctx context.Context, rawurl, accept string) (*Result, error) {
-	return c.get(ctx, rawurl, accept, "", "", nil)
+	return c.get(ctx, rawurl, accept, "", "", nil, false)
+}
+
+// GetFeed is Get for a feed or a page that may name one, at an address someone chose to follow: the answer may be
+// up to maxFeedBody if it is served as a feed.
+func (c *Client) GetFeed(ctx context.Context, rawurl string) (*Result, error) {
+	return c.get(ctx, rawurl, defaultAccept, "", "", nil, true)
 }
 
 // GetSigned is GetAs for a server that only answers a signed request (Mastodon's "authorized fetch"): sign is called
 // with the request, before it is sent, to add the signature.
 func (c *Client) GetSigned(ctx context.Context, rawurl, accept string, sign func(*http.Request) error) (*Result, error) {
-	return c.get(ctx, rawurl, accept, "", "", sign)
+	return c.get(ctx, rawurl, accept, "", "", sign, false)
 }
 
 // GetIf asks for the document only if it changed since the copy that came with etag and lastModified. When
 // it did not, the result has NotModified set and no body.
 func (c *Client) GetIf(ctx context.Context, rawurl, etag, lastModified string) (*Result, error) {
-	return c.get(ctx, rawurl, defaultAccept, etag, lastModified, nil)
+	return c.get(ctx, rawurl, defaultAccept, etag, lastModified, nil, false)
+}
+
+// GetFeedIf is GetIf for a followed feed, with the larger limit of GetFeed.
+func (c *Client) GetFeedIf(ctx context.Context, rawurl, etag, lastModified string) (*Result, error) {
+	return c.get(ctx, rawurl, defaultAccept, etag, lastModified, nil, true)
 }
 
 // retryAfter reads a Retry-After header, in seconds or as a date.
@@ -187,7 +200,7 @@ func retryAfter(v string, now time.Time) time.Duration {
 	return 0
 }
 
-func (c *Client) get(ctx context.Context, rawurl, accept, etag, lastModified string, sign func(*http.Request) error) (*Result, error) {
+func (c *Client) get(ctx context.Context, rawurl, accept, etag, lastModified string, sign func(*http.Request) error, feed bool) (*Result, error) {
 	u, err := url.Parse(rawurl)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("not a http(s) URL: %q", rawurl)
@@ -223,7 +236,7 @@ func (c *Client) get(ctx context.Context, rawurl, accept, etag, lastModified str
 			RetryAfter: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
 	}
 	limit := int64(maxBody)
-	if isFeedType(resp.Header.Get("Content-Type")) {
+	if feed && isFeedType(resp.Header.Get("Content-Type")) {
 		limit = maxFeedBody
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))

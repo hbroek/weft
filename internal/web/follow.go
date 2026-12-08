@@ -481,7 +481,7 @@ func (s *Server) follow(ctx context.Context, sp *store.Space, raw string) (strin
 	if raw == "" {
 		return "", errors.New("Enter a full http:// or https:// address, or @name@server for an account on the fediverse.")
 	}
-	res, err := s.web.Get(ctx, raw)
+	res, err := s.web.GetFeed(ctx, raw)
 	if err != nil {
 		return "", errors.New("Could not fetch that address: " + err.Error())
 	}
@@ -490,7 +490,7 @@ func (s *Server) follow(ctx context.Context, sp *store.Space, raw string) (strin
 		if !ok {
 			return "", errors.New("That page does not advertise an RSS or Atom feed.")
 		}
-		if res, err = s.web.Get(ctx, link); err != nil {
+		if res, err = s.web.GetFeed(ctx, link); err != nil {
 			return "", errors.New("Could not fetch the feed: " + err.Error())
 		}
 	}
@@ -561,7 +561,7 @@ func (s *Server) Refresh(ctx context.Context, feedURL string) {
 		return
 	}
 	etag, modified := s.st.Validators(feedURL)
-	res, err := s.web.GetIf(ctx, feedURL, etag, modified)
+	res, err := s.web.GetFeedIf(ctx, feedURL, etag, modified)
 	if err == nil && res.NotModified {
 		s.st.FeedUnchanged(feedURL)
 		return

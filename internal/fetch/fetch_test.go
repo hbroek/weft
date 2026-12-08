@@ -70,7 +70,8 @@ func TestAddressesThatAreNotThePublicInternetAreRefused(t *testing.T) {
 	}
 }
 
-// A feed may be larger than a page: one blog with 250 whole posts in one file is 8 MB.
+// A feed that is followed may be larger than a page: one blog with 250 whole posts in one file is 8 MB. Only the
+// calls that ask for it get the larger limit, so what a stranger makes the server fetch stays small.
 func TestAFeedMayBeLargerThanAPage(t *testing.T) {
 	serve := func(ct string, n int) string {
 		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -90,9 +91,13 @@ func TestAFeedMayBeLargerThanAPage(t *testing.T) {
 		{"text/html", 8 << 20, false},
 		{"text/html", 4 << 20, true},
 	} {
-		_, err := c.Get(context.Background(), serve(k.ct, k.n))
+		_, err := c.GetFeed(context.Background(), serve(k.ct, k.n))
 		if (err == nil) != k.allowed {
 			t.Errorf("%s of %d MB: allowed = %v, err = %v", k.ct, k.n>>20, k.allowed, err)
+		}
+		// the same answer to a call that did not ask: never more than a page
+		if _, err := c.Get(context.Background(), serve(k.ct, k.n)); (err == nil) != (k.n <= 5<<20) {
+			t.Errorf("Get %s of %d MB: err = %v", k.ct, k.n>>20, err)
 		}
 	}
 }
