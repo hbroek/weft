@@ -25,7 +25,7 @@
 </header>
 <main class="wrap">
 <h1>Privacy</h1>
-<p class="updated">Last updated Nov 17, 2026.</p>
+<p class="updated">Last updated Dec 15, 2026.</p>
 
 <h2>Who is responsible</h2>
 <p>The operator of weftseed.com is Henry van den Broek, an individual in Massachusetts, United States (see the <a href="/terms/">terms</a> and the <a href="/contact/">contact</a> page). Questions and requests about your data, including deletion, go to <span class="mail" data-x="bW9jLnNuaWFyYmtvb3JiQGxhZ2Vs">the operator (turn on JavaScript to see the address)</span>.</p>
@@ -37,6 +37,7 @@
 <li>a password, kept only as a salted hash, never the password itself;</li>
 <li>your email address, required when you sign up with a domain, never shown to anyone;</li>
 <li>your posts, replies, likes and follows, and your pictures, which are stored in the file itself;</li>
+<li>if you switch on ActivityPub (the fediverse): a key pair for your account (the private key never leaves the file), the people who follow you there (their account address, the address of their server's inbox, and the name and handle they show), and a copy of the posts, edits and removals that were sent to them. The list of followers is shown only to you, and is part of <em>Download my data</em>;</li>
 <li>your sign-ins: a hash of each session's token, kept for 30 days or until you sign out;</li>
 <li>an API token (as a hash), if you made one.</li>
 </ul>
@@ -45,7 +46,7 @@
 <h2>What the server keeps beside the accounts</h2>
 <ul>
 <li>The directory of accounts, and for each your domain, if you use one, with the checks that show it still works.</li>
-<li>A copy of the feeds of the people you follow, so your timeline can be shown, and a queue of Webmentions (replies and likes from other servers) waiting to be checked, until they are.</li>
+<li>A copy of the feeds of the people you follow, so your timeline can be shown, and a queue of Webmentions (replies and likes from other servers) waiting to be checked, until they are. Posts, replies and likes that are being sent to other servers, by Webmention or ActivityPub, wait in a queue until they are delivered or have failed for about a day.</li>
 <li>Sign-ups that have not been finished (name, domain and the email address typed), for one hour. A short log of failed sign-ups (the name, the domain and the reason; no email address and no network address), at most 1000 entries and 30 days.</li>
 <li>If you asked to be put on the waiting list: the name wanted, your contact address, and the links you gave. It is removed when the request is answered.</li>
 <li>Network addresses are kept in memory only, for the limits on sign-in attempts, requests and Webmentions, for a few minutes, and are not written to disk by Weft.</li>

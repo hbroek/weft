@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How it works | Weft</title>
-<meta name="description" content="How Weft works for people who know textcasting, RSS or the fediverse: feeds to read, Webmention to reply and like, one file per person.">
+<meta name="description" content="How Weft works for people who know textcasting, RSS or the fediverse: feeds to read, Webmention and ActivityPub to reply and like, one file per person.">
 <link rel="canonical" href="https://www.weftseed.com/how-it-works/">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
@@ -34,13 +34,24 @@
 <p>What you write is published as an RSS 2.0 feed at <code>https://yourname.weftseed.com/feed.xml</code>, with a few extra elements in the <a href="https://weftprotocol.org/spec/namespace/0.1/">Weft namespace</a> (<code>weft:likeOf</code>, <code>weft:context</code>, <code>weft:canonical</code> and a few others). Any feed reader can follow you and ignores what it does not know. Every post also has a page of its own, with a permanent address.</p>
 
 <h2>Following is reading feeds</h2>
-<p>You follow someone by giving their address. Weft finds the feed from the page (RSS 2.0, RSS 1.0 or Atom), polls it with conditional requests and backs off when it is quiet or failing. The people you follow can be on any server, or on a plain blog that has no idea Weft exists.</p>
+<p>You follow someone by giving their address. Weft finds the feed from the page (RSS 2.0, RSS 1.0 or Atom), polls it with conditional requests and backs off when it is quiet or failing. The people you follow can be on any server, or on a plain blog that has no idea Weft exists. Give <code>@name@server</code> instead to follow an account on the fediverse (see below).</p>
 
-<h2>Replying and liking is Webmention</h2>
-<p>A reply is a post of yours in your own feed that says which post it answers. Your server then sends a <a href="https://www.w3.org/TR/webmention/">Webmention</a> to the other site. The receiving server fetches your page, checks that it really links to the post, and only then shows it. A like works the same way, with its own permanent page. Nothing is pushed into anyone else's account: each side keeps what it wrote, and each side checks what it is told.</p>
+<h2>Replying and liking: Webmention</h2>
+<p>A reply is a post of yours in your own feed that says which post it answers. Your server then sends a <a href="https://www.w3.org/TR/webmention/">Webmention</a> to the other site. The receiving server fetches your page, checks that it really links to the post, and only then shows it. A like works the same way, with its own permanent page. Over Webmention nothing is pushed into anyone else's account: each side keeps what it wrote, and each side checks what it is told. Servers on the fediverse speak ActivityPub instead, below.</p>
+
+<h2>The fediverse (ActivityPub)</h2>
+<p>Optional, and off until you switch it on from your profile (the operator has to allow it, and on weftseed.com it is allowed). Then the account can be found with WebFinger as <code>@name@your-address</code>, and its home page answers as an ActivityPub actor to a server that asks for one. Everything below is signed, with a key that belongs to the account.</p>
+<ul>
+<li><b>Followers.</b> A Mastodon user follows you, your server accepts, and from then on each new post goes to their server as a whole <code>Note</code>. Edits and removals follow. Delivery is queued and retried for about a day, so a restart or a server that is down loses nothing.</li>
+<li><b>Coming back.</b> Replies, likes and boosts from the fediverse arrive in your inbox and show up as they do from Webmention. What a stranger's server sends is cleaned: no images, no markup that was not asked for.</li>
+<li><b>Going out.</b> Your replies and likes go to posts on the fediverse. A reply to an ordinary web page stays a Webmention. Reposts stay on Weft, and so do posts made before you switched ActivityPub on.</li>
+<li><b>Following there.</b> Give <code>@name@server</code> on the Following page. Their public posts and boosts come into your timeline. Followers-only posts and direct messages are not shown.</li>
+<li><b>Moving.</b> List an old account under "Accounts that are also you" and move it to your handle, and its followers follow you. The other way round works too.</li>
+</ul>
+<p><b>Set up your domain first.</b> The account's identity on the fediverse is its address, fixed the first time you switch ActivityPub on, because other servers know you by it. If you want your own domain, add it before you switch on.</p>
 
 <h2>Servers: looms</h2>
-<p>A server is a <b>loom</b>. Anyone can run one; it is a single program with no outside services. Looms do not need to be related. They follow each other the way any two sites do, over feeds and Webmention. What the weftseed.com loom adds is a place to start: <code>name.weftseed.com</code>, or your own domain.</p>
+<p>A server is a <b>loom</b>. Anyone can run one; it is a single program with no outside services. Looms do not need to be related. They follow each other the way any two sites do, over feeds and Webmention, and with ActivityPub where it is switched on. What the weftseed.com loom adds is a place to start: <code>name.weftseed.com</code>, or your own domain.</p>
 
 <h2>Your own domain</h2>
 <p>An account can use a domain of yours as its address: <code>weft.yourdomain.com</code>. You prove you control it with a DNS record, and point a CNAME at the loom. If you later leave, the old address redirects to the new place, and the links you shared keep working.</p>

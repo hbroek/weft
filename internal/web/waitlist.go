@@ -8,6 +8,8 @@ import (
 	"log"
 	"net/http"
 	"net/mail"
+	"os"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -54,8 +56,40 @@ func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		if s.landingMarkdown(w, r) {
+			return
+		}
 		http.FileServer(http.Dir(s.cfg.SiteDir)).ServeHTTP(w, r)
 	}
+}
+
+// landingMarkdown serves the landing page as Markdown, from index.md in the site folder: at /index.md, and at / for a
+// reader that asks for text/markdown and not for HTML. The page at / says so in a Link header. It is a file of its own,
+// written for readers that are not browsers: what Weft is, and links to the pages (the sign-up forms among them) that
+// have what a Markdown document cannot hold. It reports whether it answered.
+func (s *Server) landingMarkdown(w http.ResponseWriter, r *http.Request) bool {
+	switch {
+	case r.URL.Path == "/index.md":
+	case r.URL.Path == "/" && negotiate(r.Header.Get("Accept")) == "markdown":
+	default:
+		if r.URL.Path == "/" {
+			w.Header().Add("Vary", "Accept")
+			w.Header().Add("Link", `</index.md>; rel="alternate"; type="text/markdown"`)
+		}
+		return false
+	}
+	doc, err := os.ReadFile(filepath.Join(s.cfg.SiteDir, "index.md"))
+	if err != nil {
+		return false
+	}
+	h := w.Header()
+	h.Add("Vary", "Accept")
+	h.Set("Content-Type", "text/markdown; charset=utf-8")
+	h.Set("Cache-Control", "public, max-age=300")
+	if r.Method != http.MethodHead {
+		w.Write(doc)
+	}
+	return true
 }
 
 // status answers with the numbers the landing page shows.

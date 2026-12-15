@@ -290,3 +290,43 @@ func TestSingleHostServer(t *testing.T) {
 		t.Error("the address was taken back")
 	}
 }
+
+// The landing page has a Markdown version, index.md, for readers that are not browsers: at /index.md, and at / for a
+// reader that asks for Markdown and not for HTML. The page at / points to it.
+func TestLandingInMarkdown(t *testing.T) {
+	s, _ := setup(t)
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "index.html"), []byte("<title>Landing</title>"), 0o644)
+	s.cfg.SiteDir = dir
+	get := func(path, accept string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "http://www.localhost"+path, nil)
+		if accept != "" {
+			r.Header.Set("Accept", accept)
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		return w
+	}
+	if w := get("/index.md", ""); w.Code != 404 {
+		t.Errorf("without index.md: %d", w.Code)
+	}
+	if w := get("/", "text/markdown"); w.Body.String() != "<title>Landing</title>" {
+		t.Errorf("without index.md, / gives %q", w.Body)
+	}
+	os.WriteFile(filepath.Join(dir, "index.md"), []byte("# Weft\n"), 0o644)
+	for _, c := range []struct{ path, accept string }{{"/index.md", ""}, {"/", "text/markdown"}, {"/", "text/markdown, text/html;q=0.1"}} {
+		w := get(c.path, c.accept)
+		if w.Code != 200 || w.Body.String() != "# Weft\n" || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/markdown") {
+			t.Errorf("%s as %q: %d %q %q", c.path, c.accept, w.Code, w.Header().Get("Content-Type"), w.Body)
+		}
+	}
+	for _, accept := range []string{"", "text/html", "text/html,application/xhtml+xml,*/*;q=0.8", "*/*"} {
+		w := get("/", accept)
+		if w.Body.String() != "<title>Landing</title>" || !strings.Contains(w.Header().Get("Link"), `</index.md>; rel="alternate"; type="text/markdown"`) || !strings.Contains(w.Header().Get("Vary"), "Accept") {
+			t.Errorf("/ as %q: %q link %q vary %q", accept, w.Body, w.Header().Get("Link"), w.Header().Get("Vary"))
+		}
+	}
+	if w := get("/other/", "text/markdown"); w.Code != 404 {
+		t.Errorf("another page asked for as Markdown: %d", w.Code)
+	}
+}

@@ -6,6 +6,7 @@
 <title>Weft: write on the open web, from a place that is yours</title>
 <meta name="description" content="Weft is a place to write on the open web. Your posts, replies and likes live in one file you own, and your site is your own domain.">
 <link rel="canonical" href="https://www.weftseed.com/">
+<link rel="alternate" type="text/markdown" href="/index.md">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
 <meta name="robots" content="index, follow, max-image-preview:large">
@@ -13,7 +14,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Weft">
 <meta property="og:title" content="Weft: write on the open web, from a place that is yours">
-<meta property="og:description" content="Your posts, replies and likes live in one file you own. Your site is your own domain, and anyone with a feed reader can follow you.">
+<meta property="og:description" content="Your posts, replies and likes live in one file you own. Your site is your own domain, and anyone with a feed reader or on Mastodon can follow you.">
 <meta property="og:url" content="https://www.weftseed.com/">
 <meta property="og:image" content="https://www.weftseed.com/og.png">
 <meta property="og:image:width" content="1200">
@@ -26,7 +27,7 @@
 <script type="application/ld+json">
 {"@context":"https://schema.org","@graph":[
 {"@type":"WebSite","@id":"https://www.weftseed.com/#site","url":"https://www.weftseed.com/","name":"Weft","description":"Weft is a place to write on the open web. Your posts, replies and likes live in one file you own, and your site is your own domain."},
-{"@type":"SoftwareApplication","name":"Weft","applicationCategory":"CommunicationApplication","operatingSystem":"Linux, macOS, Windows","description":"A single-program server for writing, replying, liking and reposting over plain RSS feeds and Webmention, with portable accounts.","url":"https://www.weftseed.com/","codeRepository":"https://github.com/hbroek/weft"}
+{"@type":"SoftwareApplication","name":"Weft","applicationCategory":"CommunicationApplication","operatingSystem":"Linux, macOS, Windows","description":"A single-program server for writing, replying, liking and reposting over plain RSS feeds, Webmention and ActivityPub, with portable accounts.","url":"https://www.weftseed.com/","codeRepository":"https://github.com/hbroek/weft"}
 ]}
 </script>
 <style>
@@ -114,7 +115,7 @@ footer a { margin-right: 1rem; }
 <main class="wrap">
   <section class="hero">
     <h1>Write on the open web, from a place that is yours.</h1>
-    <p class="lead">Weft is a home for your posts, replies and likes. Your site lives at your own domain, everything you write sits in one file you can take with you, and anyone with a feed reader can follow you.</p>
+    <p class="lead">Weft is a home for your posts, replies and likes. Your site lives at your own domain, everything you write sits in one file you can take with you, and anyone with a feed reader, or an account on Mastodon, can follow you.</p>
     <a class="btn" href="#signup">Get a Weft</a>
     <a class="btn alt" href="#concepts">How it works</a>
     <img class="herocard" src="/og.svg" width="1200" height="630" alt="Weft: an orange thread woven through indigo threads">
@@ -145,7 +146,7 @@ footer a { margin-right: 1rem; }
     <div class="term">
       <svg class="pic" viewBox="0 0 120 80" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="24" cy="22" r="9"/><circle cx="96" cy="22" r="9"/><circle cx="60" cy="60" r="9"/><path d="M33 22h54M29 30l24 22M91 30L67 52" class="t"/></svg>
       <div><h3>Federation</h3>
-      <p>There is no single Weft company or network. Anyone can run a loom (a Weft server), and looms talk to each other over open standards: RSS feeds to read, and <a href="https://www.w3.org/TR/webmention/">Webmention</a> to say "this replied to you" or "this liked your post". You can follow, reply to and like people on other looms, and on sites that are not Weft at all.</p>
+      <p>There is no single Weft company or network. Anyone can run a loom (a Weft server), and looms talk to each other over open standards: RSS feeds to read, <a href="https://www.w3.org/TR/webmention/">Webmention</a> to say "this replied to you" or "this liked your post", and <a href="https://www.w3.org/TR/activitypub/">ActivityPub</a>, the language of Mastodon and the rest of the fediverse. You can follow, reply to and like people on other looms, on Mastodon, and on sites that are not Weft at all.</p>
     </div>
     </div>
     <div class="term">
@@ -158,11 +159,12 @@ footer a { margin-right: 1rem; }
     <h2>What you can do</h2>
     <div class="grid">
       <div class="card"><svg class="icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6h18l8 8v28H12z"/><path d="M30 6v8h8"/><path d="M18 24h14M18 30h14M18 36h8" class="t"/></svg><h3>Post</h3><p>Write in Markdown, short or long. Add pictures by pasting or uploading; they are stored in your spool, so a post never breaks when someone else's server disappears.</p></div>
-      <div class="card"><svg class="icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10h32v22H22l-9 8v-8H8z"/><path d="M18 21h12" class="t"/><path d="M24 16l-6 5 6 5" class="t"/></svg><h3>Reply</h3><p>Answer a post anywhere on the web. Your reply is a post on your own site that points at the one it answers, and the other side is told. Conversations show as threads.</p></div>
+      <div class="card"><svg class="icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10h32v22H22l-9 8v-8H8z"/><path d="M18 21h12" class="t"/><path d="M24 16l-6 5 6 5" class="t"/></svg><h3>Reply</h3><p>Answer a post anywhere on the web, or on the fediverse. Your reply is a post on your own site that points at the one it answers, and the other side is told. Conversations show as threads.</p></div>
       <div class="card"><svg class="icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M24 6 42 24 24 42 6 24z"/><path d="M24 15 33 24 24 33 15 24z" class="t"/></svg><h3>Like</h3><p>One plain signal: this was worth reading. No dislikes, no counts to chase. Every post has a feed of who liked it.</p></div>
       <div class="card"><svg class="icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 22v-4a6 6 0 0 1 6-6h20"/><path d="M30 6l6 6-6 6"/><path d="M38 26v4a6 6 0 0 1-6 6H12" class="t"/><path d="M18 42l-6-6 6-6" class="t"/></svg><h3>Repost</h3><p>Share someone's post with your own words on top. The copy carries a canonical link back to the original, so readers can see where it came from, and the original stays the original.</p></div>
-      <div class="card"><svg class="icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="36" r="3"/><path d="M10 22a16 16 0 0 1 16 16M10 10a28 28 0 0 1 28 28" class="t"/></svg><h3>Follow</h3><p>Follow any feed, Weft or not, and read them together in one timeline.</p></div>
-      <div class="card"><svg class="icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="14" width="14" height="20" rx="2"/><rect x="30" y="14" width="14" height="20" rx="2" stroke-dasharray="4 4"/><path d="M23 24h5" class="t"/><path d="M26 20l4 4-4 4" class="t"/></svg><h3>Move</h3><p>Change servers without losing your followers or your history, with a short lock instead of a long outage.</p></div>
+      <div class="card"><svg class="icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="36" r="3"/><path d="M10 22a16 16 0 0 1 16 16M10 10a28 28 0 0 1 28 28" class="t"/></svg><h3>Follow</h3><p>Follow any feed, Weft or not, or an account on Mastodon such as <code>@name@mastodon.social</code>, and read them together in one timeline.</p></div>
+      <div class="card"><svg class="icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M24 9 33.4 37.9 8.8 20.1H39.2L14.6 37.9z" class="t"/><circle cx="24" cy="9" r="3.4" fill="var(--card)"/><circle cx="39.2" cy="20.1" r="3.4" fill="var(--card)"/><circle cx="33.4" cy="37.9" r="3.4" fill="var(--card)"/><circle cx="14.6" cy="37.9" r="3.4" fill="var(--card)"/><circle cx="8.8" cy="20.1" r="3.4" fill="var(--card)"/></svg><h3>The fediverse</h3><p>Switch it on from your profile and people on Mastodon and the rest of the fediverse can find you and follow you. Your posts go to them, and their replies, likes and boosts come back. Bring your followers from an old account, or take them with you when you leave.</p></div>
+      <div class="card"><svg class="icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="14" width="14" height="20" rx="2"/><rect x="30" y="14" width="14" height="20" rx="2" stroke-dasharray="4 4"/><path d="M23 24h5" class="t"/><path d="M26 20l4 4-4 4" class="t"/></svg><h3>Move</h3><p>Change servers without losing your followers or your history, with a short lock instead of a long outage. Followers on Mastodon follow you to the new place.</p></div>
     </div>
   </section>
 
