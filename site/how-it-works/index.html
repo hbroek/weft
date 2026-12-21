@@ -50,8 +50,16 @@
 </ul>
 <p><b>Set up your domain first.</b> The account's identity on the fediverse is its address, fixed the first time you switch ActivityPub on, because other servers know you by it. If you want your own domain, add it before you switch on.</p>
 
+<h2>Bluesky</h2>
+<p>Optional, and off until you connect it on your profile with your handle and an app password you make on Bluesky (the operator has to allow it). Weft stays the original, and a copy goes to Bluesky:</p>
+<ul>
+<li><b>What goes.</b> A new post, when it is published. A short one goes whole, with a card that links back to the post here. One with a title, or longer than Bluesky's 300 characters, is cut, with the link in its text. Pictures kept on your site go with it, up to four, made smaller when Bluesky needs them to be. Replies and reposts stay on Weft. You can keep any one post off with the box in the editor.</li>
+<li><b>Removal.</b> Deleting a post here deletes its copy. An edit does not reach the copy, because Bluesky has no edit.</li>
+<li><b>Coming back.</b> For about two weeks after a post goes, Weft looks for people who replied to the copy or liked it. A reply waits for your approval, like one from the fediverse; a like is a like. If someone takes theirs back on Bluesky, it goes here too.</li>
+</ul>
+
 <h2>Servers: looms</h2>
-<p>A server is a <b>loom</b>. Anyone can run one; it is a single program with no outside services. Looms do not need to be related. They follow each other the way any two sites do, over feeds and Webmention, and with ActivityPub where it is switched on. What the weftseed.com loom adds is a place to start: <code>name.weftseed.com</code>, or your own domain.</p>
+<p>A server is a <b>loom</b>. Anyone can run one; it is a single program with no outside services. Looms do not need to be related. They follow each other the way any two sites do, over feeds and Webmention, and with ActivityPub where it is switched on. Bluesky is not a link between looms: a loom only sends it copies. What the weftseed.com loom adds is a place to start: <code>name.weftseed.com</code>, or your own domain.</p>
 
 <h2>Your own domain</h2>
 <p>An account can use a domain of yours as its address: <code>weft.yourdomain.com</code>. You prove you control it with a DNS record, and point a CNAME at the loom. If you later leave, the old address redirects to the new place, and the links you shared keep working.</p>

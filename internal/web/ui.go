@@ -217,6 +217,12 @@ func (s *Server) editor(w http.ResponseWriter, r *http.Request, q *req, status i
 			d.UnpublishedCount = len(ps)
 		}
 	}
+	if s.cfg.Crosspost && d.ReplyTo == "" {
+		if a, err := q.sp.XPostAccount(q.host.ID, bluesky); err == nil && a.Auto {
+			d.XPOffer = true
+			d.XPSend = r.FormValue("xpform") != "1" || r.FormValue("crosspost") == "1" // ticked, unless the form that is shown again had it cleared
+		}
+	}
 	d.Form.Title, d.Form.Markdown, d.Form.Keywords = title, markdown, feed.JoinKeywords(keywords)
 	d.PreviewKeywords = keywords
 	if strings.TrimSpace(markdown) != "" {
@@ -384,7 +390,12 @@ func (s *Server) ownPost(w http.ResponseWriter, r *http.Request, q *req) *store.
 func (s *Server) editForm(w http.ResponseWriter, r *http.Request, q *req) {
 	if p := s.ownPost(w, r, q); p != nil {
 		path := "/posts/" + p.Slug
-		s.editor(w, r, q, http.StatusOK, editHeading(p), path+"/edit", "Save", path+"/delete", p.Title, p.Markdown, p.Keywords, "", func(d *pageData) { d.Form.Canonical, d.Unpublished = p.Canonical, p.Unpublished })
+		s.editor(w, r, q, http.StatusOK, editHeading(p), path+"/edit", "Save", path+"/delete", p.Title, p.Markdown, p.Keywords, "", func(d *pageData) {
+			d.Form.Canonical, d.Unpublished = p.Canonical, p.Unpublished
+			if c, err := q.sp.XPostCopy(q.host.ID, p.ID, bluesky); err == nil && c.URI == "" {
+				d.XPSend = false
+			}
+		})
 	}
 }
 
@@ -453,6 +464,7 @@ func (s *Server) create(r *http.Request, u *store.User, title, markdown, slug st
 		}
 		return nil, err.Error()
 	}
+	s.xpChoice(r, p)
 	if !p.Unpublished {
 		s.announce(r, p)
 	}
@@ -523,6 +535,7 @@ func (s *Server) update(r *http.Request, u *store.User, id int64, title, markdow
 		return nil, err.Error()
 	}
 	if p.Unpublished { // nobody has it: there is nobody to tell
+		s.xpChoice(r, p)
 		return p, ""
 	}
 	s.items.drop(s.postURL(r, p.ID))

@@ -135,3 +135,10 @@ func (s *Space) XPostDropCopy(userID, postID int64, network string) error {
 	_, err := s.db.Exec(`DELETE FROM xpost_copy WHERE user_id=? AND post_id=? AND network=?`, userID, postID, network)
 	return err
 }
+
+// RemoveRepliesFrom removes the replies to a post whose address starts with prefix: what came from a network whose copy
+// of the post is gone.
+func (s *Space) RemoveRepliesFrom(postID int64, prefix string) {
+	s.db.Exec(`DELETE FROM replies WHERE post_id=? AND substr(source,1,?)=?`, postID, len(prefix), prefix)
+	s.db.Exec(`DELETE FROM likes_in WHERE post_id=? AND substr(source,1,?)=?`, postID, len(prefix), prefix)
+}

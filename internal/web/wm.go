@@ -208,8 +208,13 @@ func (s *Server) processUser(ctx context.Context, name string) {
 				note, retry = s.sendActivity(ctx, sp, it)
 				delay, most = apRetryDelay(it.Attempts), maxAPAttempts
 			case store.QueueXP:
-				note, retry = s.sendCrosspost(ctx, sp, it)
+				var d time.Duration
+				var m int64
+				note, retry, d, m = s.sendCrosspost(ctx, sp, it)
 				delay, most = apRetryDelay(it.Attempts), maxAPAttempts
+				if d > 0 { // a job that comes back by its own schedule (looking for replies)
+					delay, most = d, m
+				}
 			default:
 				note, retry = s.receiveMention(ctx, sp, it)
 			}

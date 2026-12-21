@@ -32,6 +32,7 @@ type postReq struct {
 	// InReplyTo makes the post a reply to the post at this permalink. InReplyToFeed is an
 	// optional hint: the parent's feed URL.
 	InReplyTo     string `json:"in_reply_to"`
+	Crosspost     *bool  `json:"crosspost"` // false: do not send this post to Bluesky
 	InReplyToFeed string `json:"in_reply_to_feed"`
 	// Context is optional: what the parent page looked like (title, description, image), for a reply
 	// to a page that publishes no feed. It is published as attributes of weft:context.
@@ -104,6 +105,9 @@ func (s *Server) apiCreate(w http.ResponseWriter, r *http.Request, q *req) {
 	var parent feed.ParentInfo
 	if in.Context != nil {
 		parent = feed.ParentInfo{Title: in.Context.Title, Description: in.Context.Description, Image: in.Context.Image}
+	}
+	if in.Crosspost != nil && !*in.Crosspost { // keep this post off Bluesky
+		r.Form = url.Values{"xpform": {"1"}} // the box is not ticked
 	}
 	p, msg := s.create(r, q.host, in.Title, in.Markdown, in.Slug, feed.Keywords(in.Keywords), in.Canonical, httpURL(in.InReplyTo), httpURL(in.InReplyToFeed), parent, in.Publish != nil && !*in.Publish)
 	if msg != "" {

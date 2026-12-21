@@ -1,7 +1,13 @@
 package web
 
 import (
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"io"
+	"math/rand"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,7 +29,17 @@ type fakeBluesky struct {
 	records map[string]map[string]any // rkey -> record
 	deleted []string
 	signIns int
-	down    bool // answer 503 to creating a record
+	down    bool  // answer 503 to creating a record
+	blobs   []int // sizes of the pictures uploaded
+	replies []fakeReply
+	likers  []fakeActor
+	gone    bool // the post is no longer there
+}
+
+type fakeActor struct{ DID, Handle, Name string }
+type fakeReply struct {
+	Actor      fakeActor
+	Rkey, Text string
 }
 
 func newFakeBluesky(t *testing.T) *fakeBluesky {
@@ -74,6 +90,40 @@ func newFakeBluesky(t *testing.T) *fakeBluesky {
 		delete(f.records, in.Rkey)
 		f.deleted = append(f.deleted, in.Rkey)
 		w.Write([]byte(`{}`))
+	})
+	mux.HandleFunc("POST /xrpc/com.atproto.repo.uploadBlob", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.blobs = append(f.blobs, len(b))
+		f.mu.Unlock()
+		json.NewEncoder(w).Encode(map[string]any{"blob": map[string]any{"$type": "blob", "ref": map[string]string{"$link": "bafkreiblob"}, "mimeType": r.Header.Get("Content-Type"), "size": len(b)}})
+	})
+	mux.HandleFunc("GET /xrpc/app.bsky.feed.getPostThread", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.gone {
+			http.Error(w, `{"error":"NotFound"}`, 400)
+			return
+		}
+		uri := r.URL.Query().Get("uri")
+		var rs []map[string]any
+		for _, x := range f.replies {
+			rs = append(rs, map[string]any{"$type": "app.bsky.feed.defs#threadViewPost", "post": map[string]any{
+				"uri":    "at://" + x.Actor.DID + "/app.bsky.feed.post/" + x.Rkey,
+				"author": map[string]string{"did": x.Actor.DID, "handle": x.Actor.Handle, "displayName": x.Actor.Name},
+				"record": map[string]any{"$type": "app.bsky.feed.post", "text": x.Text, "createdAt": "2026-12-20T10:00:00.000Z", "reply": map[string]any{"parent": map[string]string{"uri": uri}}},
+			}})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"thread": map[string]any{"post": map[string]string{"uri": uri}, "replies": rs}})
+	})
+	mux.HandleFunc("GET /xrpc/app.bsky.feed.getLikes", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		var ls []map[string]any
+		for _, x := range f.likers {
+			ls = append(ls, map[string]any{"actor": map[string]string{"did": x.DID, "handle": x.Handle, "displayName": x.Name}})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"likes": ls})
 	})
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
@@ -263,7 +313,7 @@ func TestAServerThatIsBusyIsTriedAgainAndAWrongPasswordIsNot(t *testing.T) {
 	f.mu.Lock()
 	tries := f.signIns - before
 	f.mu.Unlock()
-	if tries != 1 {
+	if tries != 2 { // the new post, and the look at the first one for replies; neither is tried again
 		t.Errorf("%d sign-ins for a password that was refused", tries)
 	}
 	if p := send(s, "GET", alice, "/profile", cookie, nil); !strings.Contains(p.Body.String(), "did not accept") {
@@ -278,20 +328,170 @@ func TestBlueskyText(t *testing.T) {
 		{"A title", "", "A title\n\n" + link},
 		{"A title", "words", "A title\n\nwords\n\n" + link},
 	} {
-		if got := bskyText(c.title, c.body, link); got != c.want {
+		if got := bskyText(c.title, c.body, link, false); got != c.want {
 			t.Errorf("%q %q: %q", c.title, c.body, got)
 		}
 	}
 	long := strings.Repeat("é", 400)
-	if got := bskyText("", long, link); !strings.HasSuffix(got, "…\n\n"+link) || utf8.RuneCountInString(got) > 300 {
+	if got := bskyText("", long, link, false); !strings.HasSuffix(got, "…\n\n"+link) || utf8.RuneCountInString(got) > 300 {
 		t.Errorf("long: %d runes", utf8.RuneCountInString(got))
 	}
 	many := strings.Repeat("😀", 290) // 290 characters but 1160 bytes: fits
-	if got := bskyText("", many, link); got != many {
+	if got := bskyText("", many, link, false); got != many {
 		t.Error("a post that fits was cut")
 	}
 	big := strings.Repeat("😀", 299) // 299 characters, 1196 bytes
-	if got := bskyText("", big, link); len(got) > 3000 {
+	if got := bskyText("", big, link, false); len(got) > 3000 {
 		t.Errorf("%d bytes", len(got))
+	}
+}
+
+func TestTheBoxDecidesWhetherAPostGoesToBluesky(t *testing.T) {
+	s, tok, cookie, f := crossposting(t)
+	if w := send(s, "GET", alice, "/compose", cookie, nil); !strings.Contains(w.Body.String(), `name="crosspost" value="1" checked> Send to Bluesky`) {
+		t.Error("the editor has no box")
+	}
+	// not ticked: it stays home
+	send(s, "POST", alice, "/compose", cookie, url.Values{"markdown": {"private-ish thought"}, "xpform": {"1"}})
+	// the API says the same
+	createPost(t, s, tok, `{"markdown":"api thought","crosspost":false}`)
+	flush(s)
+	if f.count() != 0 {
+		t.Fatalf("%d posts went that were kept off", f.count())
+	}
+	// ticked: it goes
+	send(s, "POST", alice, "/compose", cookie, url.Values{"markdown": {"for everyone"}, "xpform": {"1"}, "crosspost": {"1"}})
+	flush(s)
+	if f.count() != 1 {
+		t.Errorf("%d posts", f.count())
+	}
+}
+
+func TestTheChoiceSurvivesSavingWithoutPublishing(t *testing.T) {
+	s, _, cookie, f := crossposting(t)
+	w := send(s, "POST", alice, "/compose", cookie, url.Values{"markdown": {"draft thought"}, "unpublished": {"1"}, "xpform": {"1"}})
+	if w.Code != 303 && w.Code != 200 {
+		t.Fatalf("save: %d", w.Code)
+	}
+	slug := ""
+	if ps, _ := s.space("alice").UnpublishedPosts(1, 5); len(ps) == 1 {
+		slug = ps[0].Slug
+	} else {
+		t.Fatal("no draft")
+	}
+	if e := send(s, "GET", alice, "/posts/"+slug+"/edit", cookie, nil); !strings.Contains(e.Body.String(), `name="crosspost" value="1"`) || strings.Contains(e.Body.String(), `name="crosspost" value="1" checked`) {
+		t.Error("the box is ticked when a draft that was kept off is opened")
+	}
+	if p := send(s, "POST", alice, "/posts/"+slug+"/publish", cookie, nil); p.Code != 303 {
+		t.Fatalf("publish: %d", p.Code)
+	}
+	flush(s)
+	if f.count() != 0 {
+		t.Error("a post that was kept off went when it was published")
+	}
+}
+
+func jpegBytes(t *testing.T, w, h int, noisy bool) []byte {
+	t.Helper()
+	im := image.NewRGBA(image.Rect(0, 0, w, h))
+	rng := rand.New(rand.NewSource(1))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			c := color.RGBA{uint8(x), uint8(y), 90, 255}
+			if noisy {
+				c = color.RGBA{uint8(rng.Intn(256)), uint8(rng.Intn(256)), uint8(rng.Intn(256)), 255}
+			}
+			im.Set(x, y, c)
+		}
+	}
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, im, &jpeg.Options{Quality: 95}); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func TestPicturesGoWithThePost(t *testing.T) {
+	s, tok, _, f := crossposting(t)
+	sp := s.space("alice")
+	small, big := "0123456789abcdef0123456789abcdef.jpg", "fedcba9876543210fedcba9876543210.jpg"
+	sd, bd := jpegBytes(t, 60, 40, false), jpegBytes(t, 1500, 1500, true)
+	if len(bd) <= bskyMaxImage {
+		t.Fatalf("the big test picture is only %d bytes", len(bd))
+	}
+	for name, d := range map[string][]byte{small: sd, big: bd} {
+		if _, err := sp.PutMedia(store.Media{Name: name, Mime: "image/jpeg", Width: 60, Height: 40, Data: d}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := createPost(t, s, tok, `{"markdown":"Two pictures.\n\n![a small one](/media/`+small+`)\n\n![a big one](/media/`+big+`)\n\n![elsewhere](https://other.example/x.jpg)"}`)
+	flush(s)
+	rec := f.only(t)
+	emb := rec["embed"].(map[string]any)
+	if emb["$type"] != "app.bsky.embed.images" {
+		t.Fatalf("embed: %v", emb)
+	}
+	imgs := emb["images"].([]any)
+	if len(imgs) != 2 || imgs[0].(map[string]any)["alt"] != "a small one" || imgs[1].(map[string]any)["alt"] != "a big one" {
+		t.Errorf("images: %v", imgs)
+	}
+	if !strings.HasSuffix(rec["text"].(string), "http://"+alice+path) {
+		t.Errorf("the link is not in the text: %q", rec["text"])
+	}
+	if len(f.blobs) != 2 || f.blobs[0] != len(sd) || f.blobs[1] > bskyMaxImage {
+		t.Errorf("uploaded %v bytes (the big one was %d)", f.blobs, len(bd))
+	}
+}
+
+func TestRepliesAndLikesComeBack(t *testing.T) {
+	s, tok, _, f := crossposting(t)
+	path := createPost(t, s, tok, `{"markdown":"Anyone there?"}`)
+	flush(s)
+	f.only(t)
+	bob := fakeActor{"did:plc:bob", "bob.test", "Bob"}
+	carol := fakeActor{"did:plc:carol", "carol.test", ""}
+	f.mu.Lock()
+	f.replies = []fakeReply{{bob, "3kbob", "Yes, *here*!\nSecond line"}, {fakeActor{"did:plc:alice", "alice.test", ""}, "3kself", "my own"}}
+	f.likers = []fakeActor{carol, bob}
+	f.mu.Unlock()
+	flush(s) // the first look comes at once
+	sp := s.space("alice")
+	p, _ := sp.PostBySlug(1, strings.TrimPrefix(path, "/posts/"))
+	rs, _ := sp.RepliesFor(p.ID, "pending")
+	if len(rs) != 1 || rs[0].Author != "Bob (@bob.test)" || rs[0].Source != "https://bsky.app/profile/did:plc:bob/post/3kbob" ||
+		!strings.Contains(rs[0].Markdown, `Yes, \*here\*!  `) || strings.Contains(rs[0].Markdown, "<") {
+		t.Fatalf("replies: %+v", rs)
+	}
+	ls, _ := sp.LikesInFor(p.ID)
+	if len(ls) != 2 || ls[0].Author != "@carol.test" {
+		t.Errorf("likes: %+v", ls)
+	}
+	// the owner approves the reply, and later it is taken back on Bluesky together with one like
+	sp.SetReplyStatus(1, rs[0].ID, "approved")
+	f.mu.Lock()
+	f.replies, f.likers = nil, []fakeActor{carol}
+	f.mu.Unlock()
+	var qid int64
+	if err := sp.RawDBForTests().QueryRow(`SELECT id FROM wm_queue WHERE dir='xp' AND source LIKE 'poll:%' AND done=0`).Scan(&qid); err != nil {
+		t.Fatalf("no look is waiting: %v", err)
+	}
+	sp.RetryQueue(qid, 0, bskyPolls, "")
+	flush(s)
+	if a, _ := sp.RepliesFor(p.ID, "approved"); len(a) != 0 {
+		t.Errorf("a reply that was taken back is still shown: %+v", a)
+	}
+	if ls, _ := sp.LikesInFor(p.ID); len(ls) != 1 {
+		t.Errorf("likes: %+v", ls)
+	}
+	// the copy is deleted on Bluesky: the looking stops
+	f.mu.Lock()
+	f.gone = true
+	f.mu.Unlock()
+	sp.RetryQueue(qid, 0, bskyPolls, "")
+	flush(s)
+	var done int
+	sp.RawDBForTests().QueryRow(`SELECT done FROM wm_queue WHERE id=?`, qid).Scan(&done)
+	if done != 1 {
+		t.Error("it goes on looking for a post that is gone")
 	}
 }

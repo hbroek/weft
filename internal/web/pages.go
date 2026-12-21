@@ -426,6 +426,7 @@ document.querySelectorAll('form.react').forEach(function(f){
 <label class="adv">Keywords (optional, separated by commas) <input type="text" name="keywords" value="{{.Form.Keywords}}" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="travel, open source, weekend project"></label>
 {{if not .Delete}}<label class="adv">Address <input type="text" name="slug" id="slug" value="{{.Form.Slug}}" maxlength="80"{{if .SlugAuto}} data-auto="1"{{end}} autocapitalize="off" autocorrect="off" spellcheck="false"></label>
 <p class="adv"><small>The end of the post's link. It follows your title or first sentence until you change it, and cannot be changed once the post is saved or published. A short code is added to make it yours alone.</small></p>{{end}}
+{{if and .XPOffer (or .NewPost .Unpublished)}}<p><input type="hidden" name="xpform" value="1"><label><input type="checkbox" name="crosspost" value="1"{{if .XPSend}} checked{{end}}> Send to Bluesky</label></p>{{end}}
 <p class="adv"><label><input type="checkbox" id="repost" name="repost" value="1"{{if .Form.Canonical}} checked{{end}}> This is a repost (it first appeared somewhere else)</label></p>
 <label class="adv repostfield">Canonical link <input type="text" name="canonical" value="{{.Form.Canonical}}" inputmode="url" maxlength="2000" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://example.com/the-original-post"></label>
 <p class="adv repostfield"><small>The address of the original. This post will say where it first appeared, and its feed and page will point at it.</small></p>
@@ -588,6 +589,7 @@ type pageData struct {
 	SlugAuto                             bool // the address is the suggestion, to follow the title and text until it is reworded
 	NewPost                              bool // the editor writes a new post, which may be saved without publishing it
 	Unpublished                          bool // the editor holds an unpublished post
+	XPOffer, XPSend                      bool // the editor offers to send the post to Bluesky, and the box is ticked
 	UnpublishedCount                     int  // how many posts wait unpublished (the editor's link to them)
 	Confirming                           bool // the unpublished post's page asks whether to publish it
 }

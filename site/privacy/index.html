@@ -25,7 +25,7 @@
 </header>
 <main class="wrap">
 <h1>Privacy</h1>
-<p class="updated">Last updated Dec 15, 2026.</p>
+<p class="updated">Last updated Dec 21, 2026.</p>
 
 <h2>Who is responsible</h2>
 <p>The operator of weftseed.com is Henry van den Broek, an individual in Massachusetts, United States (see the <a href="/terms/">terms</a> and the <a href="/contact/">contact</a> page). Questions and requests about your data, including deletion, go to <span class="mail" data-x="bW9jLnNuaWFyYmtvb3JiQGxhZ2Vs">the operator (turn on JavaScript to see the address)</span>.</p>
@@ -38,6 +38,7 @@
 <li>your email address, required when you sign up with a domain, never shown to anyone;</li>
 <li>your posts, replies, likes and follows, and your pictures, which are stored in the file itself;</li>
 <li>if you switch on ActivityPub (the fediverse): a key pair for your account (the private key never leaves the file), the people who follow you there (their account address, the address of their server's inbox, and the name and handle they show), and a copy of the posts, edits and removals that were sent to them. The list of followers is shown only to you, and is part of <em>Download my data</em>;</li>
+<li>if you connect Bluesky to send copies of your posts there: your Bluesky handle, the app password you made for this (kept in your file so that posts can be sent, left out of <em>Download my data</em>, and yours to revoke on Bluesky at any time), the address of each copy that was sent, and the replies and likes that come back from Bluesky: who wrote or liked, their name and handle as Bluesky shows them, and what they wrote;</li>
 <li>your sign-ins: a hash of each session's token, kept for 30 days or until you sign out;</li>
 <li>an API token (as a hash), if you made one.</li>
 </ul>
@@ -84,7 +85,7 @@
 <li>An encrypted copy of those snapshots is kept at Cloudflare (R2): the last 7 days, 4 weeks and 3 months. A deleted account is therefore gone from these copies after about <b>3 months</b>. The copies are encrypted before they leave the server, and nothing reads them unless the server has to be restored.</li>
 <li>The hosting company takes a copy of the whole server's disk every day and keeps the last 7, so it goes from there within <b>7 days</b>.</li>
 </ul></li>
-<li>Copies that other servers made of what you published are theirs; this loom cannot remove them.</li>
+<li>Copies that other servers made of what you published are theirs; this loom cannot remove them. That includes the fediverse and Bluesky: a post you delete here is deleted from Bluesky too, if your Bluesky account is still connected, but not from anything someone else made from it.</li>
 </ul>
 
 <h2>Your rights</h2>
