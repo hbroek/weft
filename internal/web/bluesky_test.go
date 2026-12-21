@@ -532,3 +532,32 @@ func TestAChangedHandleDoesNotBreakIt(t *testing.T) {
 		t.Errorf("after: %+v", a)
 	}
 }
+
+func TestAPictureFromAnotherSiteIsFetchedAndOneThatCannotBeSentIsSaidSo(t *testing.T) {
+	s, tok, _, f := crossposting(t)
+	good := jpegBytes(t, 120, 80, false)
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/card.jpg":
+			w.Header().Set("Content-Type", "image/jpeg")
+			w.Write(good)
+		case "/logo.svg":
+			w.Header().Set("Content-Type", "image/svg+xml")
+			w.Write([]byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer other.Close()
+	createPost(t, s, tok, `{"markdown":"Two from elsewhere.\n\n![the card](`+other.URL+`/card.jpg)\n\n![a logo](`+other.URL+`/logo.svg)\n\n![gone](`+other.URL+`/nope.png)"}`)
+	flush(s)
+	rec := f.only(t)
+	imgs := rec["embed"].(map[string]any)["images"].([]any)
+	if len(imgs) != 1 || imgs[0].(map[string]any)["alt"] != "the card" || len(f.blobs) != 1 {
+		t.Errorf("images %v, uploads %v", imgs, f.blobs)
+	}
+	a, _ := s.space("alice").XPostAccount(1, bluesky)
+	if !strings.Contains(a.Note, "Left out: picture 2 (") || !strings.Contains(a.Note, "picture 3 (") || strings.Contains(a.Note, "picture 1") {
+		t.Errorf("note: %q", a.Note)
+	}
+}

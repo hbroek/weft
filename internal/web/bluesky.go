@@ -334,7 +334,7 @@ func (s *Server) sendCrosspost(ctx context.Context, sp *store.Space, it store.Qu
 		if err != nil || p.Deleted {
 			return done("the post is gone")
 		}
-		pics, err := s.bskyPictures(ctx, sp, server, jwt, p, parts[2])
+		pics, left, err := s.bskyPictures(ctx, sp, server, jwt, p, parts[2])
 		if err != nil {
 			return finish(err.Error(), true)
 		}
@@ -350,7 +350,11 @@ func (s *Server) sendCrosspost(ctx context.Context, sp *store.Space, it store.Qu
 			}
 			sp.XPostSetCopy(u.ID, id, bluesky, out.URI, out.CID)
 			sp.Enqueue(store.QueueXP, u.ID, "poll:"+parts[1], bluesky) // and then look for what comes back to it
-			return finish("sent to Bluesky: "+out.URI, false)
+			n := "sent to Bluesky: " + out.URI
+			if len(left) > 0 {
+				n += ". Left out: " + strings.Join(left, "; ")
+			}
+			return finish(n, false)
 		case status >= 500 || status == http.StatusTooManyRequests:
 			return finish(fmt.Sprintf("Bluesky answered %d", status), true)
 		default:
@@ -416,64 +420,91 @@ func bskyPollDelay(attempts int64) time.Duration {
 // bskyMaxImage is the most bytes Bluesky keeps of a picture.
 const bskyMaxImage = 1_000_000
 
-// bskyPictures uploads the pictures of the post that are kept on this site (at most four, the most Bluesky shows) and
-// returns them with their alt text. A picture that cannot be made small enough, or is somewhere else, is left out.
-func (s *Server) bskyPictures(ctx context.Context, sp *store.Space, server, jwt string, p *store.Post, link string) ([]bskyPicture, error) {
+// bskyPictures uploads the pictures of the post (at most four, the most Bluesky shows) and returns them with their alt
+// text. A picture that is kept on this site is used as it is; one that is somewhere else is fetched, as "Copy images"
+// does. Each is made smaller when it is more than Bluesky keeps. A picture that cannot be sent is left out, and left
+// is a sentence for each saying why, so that the author can see it.
+func (s *Server) bskyPictures(ctx context.Context, sp *store.Space, server, jwt string, p *store.Post, link string) (out []bskyPicture, left []string, err error) {
 	lu, err := url.Parse(link)
 	if err != nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	_, images := federateHTML(p.HTML, lu.Scheme+"://"+lu.Host)
-	var out []bskyPicture
-	for _, im := range images {
-		if len(out) == 4 {
+	for i, im := range images {
+		if i == 4 {
+			left = append(left, fmt.Sprintf("%d more pictures (Bluesky shows four)", len(images)-4))
 			break
 		}
-		u, err := url.Parse(im.URL)
-		name, ok := strings.CutPrefix(u.Path, "/media/")
-		if err != nil || !strings.EqualFold(u.Host, lu.Host) || !ok || !mediaName.MatchString(name) {
-			continue
+		skip := func(why string) { left = append(left, fmt.Sprintf("picture %d (%s)", i+1, why)) }
+		var data []byte
+		var w, h int
+		if u, err := url.Parse(im.URL); err == nil {
+			if name, ok := strings.CutPrefix(u.Path, "/media/"); ok && mediaName.MatchString(name) { // a picture kept here: the same name is the same bytes
+				if m, err := sp.Media(name); err == nil {
+					data, w, h = m.Data, m.Width, m.Height
+				}
+			}
 		}
-		m, err := sp.Media(name)
-		if err != nil {
-			continue
+		if data == nil { // somewhere else
+			res, err := s.web.GetAs(ctx, im.URL, "image/jpeg,image/png,image/gif;q=0.9,*/*;q=0.1")
+			if err != nil {
+				skip("it could not be fetched: " + err.Error())
+				continue
+			}
+			data = res.Body
 		}
-		data, mime := m.Data, m.Mime
-		if len(data) > bskyMaxImage {
-			data, mime = nil, ""
+		mime := ""
+		if len(data) > bskyMaxImage || w == 0 { // too big for Bluesky, or not yet checked: make it a clean picture of the right size
 			for _, side := range []int{2000, 1600, 1200, 800} {
-				res, err := img.Process(m.Data, img.Compact, img.Limits{MaxBytes: bskyMaxImage, MaxInput: len(m.Data) + 1, MaxPixels: 24_000_000, MaxSide: side})
+				res, err := img.Process(data, img.Compact, img.Limits{MaxBytes: bskyMaxImage, MaxInput: len(data) + 1, MaxPixels: 24_000_000, MaxSide: side})
 				if err == nil {
-					data, mime = res.Data, res.Mime
+					data, mime, w, h = res.Data, res.Mime, res.Width, res.Height
+					break
+				}
+				if err == img.ErrUnsupported || err == img.ErrCorrupt {
 					break
 				}
 			}
-			if data == nil {
+			if mime == "" {
+				skip("it is not a picture Bluesky can take, or cannot be made small enough")
 				continue
 			}
+		} else {
+			mime = mimeOf(data)
 		}
 		req, err := http.NewRequestWithContext(ctx, "POST", server+"/xrpc/com.atproto.repo.uploadBlob", bytes.NewReader(data))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		req.Header.Set("Content-Type", mime)
 		req.Header.Set("Authorization", "Bearer "+jwt)
 		req.Header.Set("User-Agent", "Weft/0.1 (+https://weftseed.com)")
 		status, b, err := s.web.Do(req)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if status >= 500 || status == http.StatusTooManyRequests {
-			return nil, fmt.Errorf("Bluesky answered %d to a picture", status)
+			return nil, nil, fmt.Errorf("Bluesky answered %d to a picture", status)
 		}
 		var up struct{ Blob json.RawMessage }
 		if status != 200 || json.Unmarshal(b, &up) != nil || len(up.Blob) == 0 {
-			continue // refused: the post goes without it
+			skip(fmt.Sprintf("Bluesky refused it: %d %s", status, short(b)))
+			continue
 		}
-		w, h := m.Width, m.Height
 		out = append(out, bskyPicture{Alt: im.Alt, Blob: up.Blob, Width: w, Height: h})
 	}
-	return out, nil
+	return out, left, nil
+}
+
+// mimeOf is the kind of a picture, from its first bytes.
+func mimeOf(data []byte) string {
+	switch {
+	case bytes.HasPrefix(data, []byte("\x89PNG")):
+		return "image/png"
+	case bytes.HasPrefix(data, []byte("GIF8")):
+		return "image/gif"
+	}
+	return "image/jpeg"
 }
 
 // ---- what comes back ----
