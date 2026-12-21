@@ -77,22 +77,22 @@ func (s *Server) bskyCall(ctx context.Context, server, jwt, method string, body 
 }
 
 // bskySession signs in with the app password and returns the account's DID and a token for this use.
-func (s *Server) bskySession(ctx context.Context, server, identifier, secret string) (did, jwt string, err error) {
+func (s *Server) bskySession(ctx context.Context, server, identifier, secret string) (did, handle, jwt string, err error) {
 	status, b, err := s.bskyCall(ctx, server, "", "com.atproto.server.createSession", map[string]string{"identifier": identifier, "password": secret})
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if status == http.StatusBadRequest || status == http.StatusUnauthorized {
-		return "", "", &bskyAuthError{"Bluesky did not accept the handle and app password."}
+		return "", "", "", &bskyAuthError{"Bluesky did not accept the handle and app password."}
 	}
 	if status != 200 {
-		return "", "", fmt.Errorf("Bluesky answered %d to the sign-in", status)
+		return "", "", "", fmt.Errorf("Bluesky answered %d to the sign-in", status)
 	}
-	var out struct{ DID, AccessJwt string }
+	var out struct{ DID, Handle, AccessJwt string }
 	if err := json.Unmarshal(b, &out); err != nil || out.DID == "" || out.AccessJwt == "" {
-		return "", "", fmt.Errorf("Bluesky's answer to the sign-in could not be read")
+		return "", "", "", fmt.Errorf("Bluesky's answer to the sign-in could not be read")
 	}
-	return out.DID, out.AccessJwt, nil
+	return out.DID, out.Handle, out.AccessJwt, nil
 }
 
 var (
@@ -305,13 +305,20 @@ func (s *Server) sendCrosspost(ctx context.Context, sp *store.Space, it store.Qu
 	if err != nil {
 		return done("unknown job")
 	}
-	did, jwt, err := s.bskySession(ctx, server, acct.Identifier, acct.Secret)
+	who := acct.Identifier
+	if acct.DID != "" { // the identity, not the handle: it stays when the handle is changed
+		who = acct.DID
+	}
+	did, handle, jwt, err := s.bskySession(ctx, server, who, acct.Secret)
 	if err != nil {
 		var ae *bskyAuthError
 		if asAuth(err, &ae) {
 			return finish(err.Error(), false)
 		}
 		return finish(err.Error(), true)
+	}
+	if handle != "" && handle != acct.Identifier && handle != "handle.invalid" { // the handle was changed on Bluesky: say what it is now
+		sp.XPostHandle(u.ID, bluesky, handle)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
@@ -695,7 +702,7 @@ func (s *Server) xpSave(w http.ResponseWriter, r *http.Request, q *req) {
 		return
 	}
 	old, oerr := q.sp.XPostAccount(q.host.ID, bluesky)
-	if secret == "" && oerr == nil && old.Identifier == ident && old.Server == server {
+	if secret == "" && oerr == nil && (old.Identifier == ident || old.DID == ident) && old.Server == server {
 		secret = old.Secret // nothing was typed: the one kept is still the one
 	}
 	if ident == "" || secret == "" || strings.ContainsAny(ident, " \t\r\n") {
@@ -704,11 +711,15 @@ func (s *Server) xpSave(w http.ResponseWriter, r *http.Request, q *req) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	if _, _, err := s.bskySession(ctx, server, ident, secret); err != nil {
+	did, handle, _, err := s.bskySession(ctx, server, ident, secret)
+	if err != nil {
 		fail(err.Error())
 		return
 	}
-	if err := q.sp.XPostSave(q.host.ID, store.XAccount{Network: bluesky, Server: server, Identifier: ident, Secret: secret, Auto: r.FormValue("auto") == "1"}); err != nil {
+	if handle != "" && handle != "handle.invalid" {
+		ident = handle // the name Bluesky knows the account by now, whatever was typed (a DID, say)
+	}
+	if err := q.sp.XPostSave(q.host.ID, store.XAccount{Network: bluesky, Server: server, Identifier: ident, DID: did, Secret: secret, Auto: r.FormValue("auto") == "1"}); err != nil {
 		http.Error(w, err.Error(), 500)
 		return
 	}

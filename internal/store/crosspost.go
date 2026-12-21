@@ -37,11 +37,23 @@ CREATE TABLE IF NOT EXISTS xpost_copy (
 	return err
 }
 
+// spaceV14 keeps the identity (a DID on Bluesky) that the handle was found to belong to, so that signing in goes on
+// working when the handle is changed.
+func spaceV14(tx *sql.Tx) error {
+	var have int // a file that was put back to an older version has the column already
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('xpost_account') WHERE name='did'`).Scan(&have); err != nil || have > 0 {
+		return err
+	}
+	_, err := tx.Exec(`ALTER TABLE xpost_account ADD COLUMN did TEXT NOT NULL DEFAULT ''`)
+	return err
+}
+
 // XAccount is where an account sends its posts on one network.
 type XAccount struct {
 	Network    string
 	Server     string // the address of the network's server for this account (a Bluesky PDS)
-	Identifier string // the handle that signs in
+	Identifier string // the handle, as it was last known
+	DID        string // the identity the handle belonged to when it was connected: what signs in, so a new handle does not matter
 	Secret     string // an app password; empty in an export
 	Auto       bool   // send new posts without being asked each time
 	Note       string // what happened the last time something was sent
@@ -53,8 +65,8 @@ func (s *Space) XPostAccount(userID int64, network string) (*XAccount, error) {
 	a := &XAccount{Network: network}
 	var auto int
 	var created int64
-	err := s.db.QueryRow(`SELECT server,identifier,secret,auto,note,created FROM xpost_account WHERE user_id=? AND network=?`, userID, network).
-		Scan(&a.Server, &a.Identifier, &a.Secret, &auto, &a.Note, &created)
+	err := s.db.QueryRow(`SELECT server,identifier,did,secret,auto,note,created FROM xpost_account WHERE user_id=? AND network=?`, userID, network).
+		Scan(&a.Server, &a.Identifier, &a.DID, &a.Secret, &auto, &a.Note, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -82,8 +94,8 @@ func (s *Space) XPostSave(userID int64, a XAccount) error {
 	if _, err := tx.Exec(`DELETE FROM xpost_account WHERE user_id=? AND network=?`, userID, a.Network); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`INSERT INTO xpost_account(user_id,network,server,identifier,secret,auto,created) VALUES(?,?,?,?,?,?,?)`,
-		userID, a.Network, a.Server, a.Identifier, a.Secret, auto, time.Now().Unix()); err != nil {
+	if _, err := tx.Exec(`INSERT INTO xpost_account(user_id,network,server,identifier,did,secret,auto,created) VALUES(?,?,?,?,?,?,?,?)`,
+		userID, a.Network, a.Server, a.Identifier, a.DID, a.Secret, auto, time.Now().Unix()); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -141,4 +153,9 @@ func (s *Space) XPostDropCopy(userID, postID int64, network string) error {
 func (s *Space) RemoveRepliesFrom(postID int64, prefix string) {
 	s.db.Exec(`DELETE FROM replies WHERE post_id=? AND substr(source,1,?)=?`, postID, len(prefix), prefix)
 	s.db.Exec(`DELETE FROM likes_in WHERE post_id=? AND substr(source,1,?)=?`, postID, len(prefix), prefix)
+}
+
+// XPostHandle records the handle the account has now.
+func (s *Space) XPostHandle(userID int64, network, handle string) {
+	s.db.Exec(`UPDATE xpost_account SET identifier=? WHERE user_id=? AND network=?`, handle, userID, network)
 }

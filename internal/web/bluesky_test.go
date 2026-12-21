@@ -33,7 +33,8 @@ type fakeBluesky struct {
 	blobs   []int // sizes of the pictures uploaded
 	replies []fakeReply
 	likers  []fakeActor
-	gone    bool // the post is no longer there
+	gone    bool   // the post is no longer there
+	handle  string // the account's handle now (alice.test until it is changed)
 }
 
 type fakeActor struct{ DID, Handle, Name string }
@@ -52,11 +53,17 @@ func newFakeBluesky(t *testing.T) *fakeBluesky {
 		f.mu.Lock()
 		f.signIns++
 		f.mu.Unlock()
-		if in["password"] != appPassword || in["identifier"] != "alice.test" {
+		f.mu.Lock()
+		handle := f.handle
+		f.mu.Unlock()
+		if handle == "" {
+			handle = "alice.test"
+		}
+		if in["password"] != appPassword || (in["identifier"] != handle && in["identifier"] != "did:plc:alice") {
 			http.Error(w, `{"error":"AuthenticationRequired"}`, 401)
 			return
 		}
-		w.Write([]byte(`{"did":"did:plc:alice","accessJwt":"jwt-1","handle":"alice.test"}`))
+		json.NewEncoder(w).Encode(map[string]string{"did": "did:plc:alice", "accessJwt": "jwt-1", "handle": handle})
 	})
 	mux.HandleFunc("POST /xrpc/com.atproto.repo.createRecord", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer jwt-1" {
@@ -493,5 +500,35 @@ func TestRepliesAndLikesComeBack(t *testing.T) {
 	sp.RawDBForTests().QueryRow(`SELECT done FROM wm_queue WHERE id=?`, qid).Scan(&done)
 	if done != 1 {
 		t.Error("it goes on looking for a post that is gone")
+	}
+}
+
+func TestAChangedHandleDoesNotBreakIt(t *testing.T) {
+	s, tok, cookie, f := crossposting(t)
+	sp := s.space("alice")
+	if a, _ := sp.XPostAccount(1, bluesky); a.DID != "did:plc:alice" || a.Identifier != "alice.test" {
+		t.Fatalf("what was kept: %+v", a)
+	}
+	// the account is renamed on Bluesky: the old handle no longer signs in, the identity still does
+	f.mu.Lock()
+	f.handle = "alice.example.com"
+	f.mu.Unlock()
+	createPost(t, s, tok, `{"markdown":"after the rename"}`)
+	flush(s)
+	if f.count() != 1 {
+		t.Fatal("the post did not go after the handle was changed")
+	}
+	if a, _ := sp.XPostAccount(1, bluesky); a.Identifier != "alice.example.com" || a.DID != "did:plc:alice" {
+		t.Errorf("the handle is not brought up to date: %+v", a)
+	}
+	if p := send(s, "GET", alice, "/profile", cookie, nil); !strings.Contains(p.Body.String(), `value="alice.example.com"`) {
+		t.Error("the profile shows the old handle")
+	}
+	// connecting again with the DID, and no password typed, works and shows the handle
+	if w := send(s, "POST", alice, "/profile/bluesky", cookie, url.Values{"identifier": {"did:plc:alice"}, "server": {f.srv.URL}, "auto": {"1"}}); w.Code != 303 {
+		t.Errorf("by DID: %d %s", w.Code, w.Body)
+	}
+	if a, _ := sp.XPostAccount(1, bluesky); a.Identifier != "alice.example.com" {
+		t.Errorf("after: %+v", a)
 	}
 }
