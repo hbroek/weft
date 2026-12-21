@@ -209,6 +209,7 @@ const (
 	QueueOut = "out"
 	QueueAP  = "ap" // delivery of an activity to a server on the fediverse: source is the activity's id, target the inbox
 	QueueIn  = "in"
+	QueueXP  = "xp" // a copy of a post sent to another network: source is "create:<post id>" or "delete:<post id>", target the network
 )
 
 type QueueItem struct {

@@ -73,6 +73,8 @@ type Config struct {
 	// ActivityPub lets an account that switches it on on its profile page be found from the fediverse: WebFinger, the actor
 	// and NodeInfo. It is off unless the operator asks for it, and then off for each account until the account says so.
 	ActivityPub bool
+	// Crosspost lets an account send copies of its posts to Bluesky (set up on its profile page).
+	Crosspost bool
 	// Admin turns on the administration pages for the accounts marked as administrators (weft user admin). They are
 	// served on the private listener (-internal) and, with AdminPublic, also at admin.<BaseDomain> on the public
 	// one, which should then be behind something that checks who asks (Cloudflare Access, a VPN).
@@ -169,6 +171,8 @@ func New(cfg Config, st *store.Instance) *Server {
 	s.mux.HandleFunc("POST /inbox", s.user(s.inbox))
 	s.mux.HandleFunc("GET /followers", s.user(s.collection("followers", func(q *req) int { return q.sp.APFollowerCount(q.host.ID) })))
 	s.mux.HandleFunc("POST /profile/activitypub", s.user(s.apSwitch))
+	s.mux.HandleFunc("POST /profile/bluesky", s.user(s.xpSave))
+	s.mux.HandleFunc("POST /profile/bluesky/remove", s.user(s.xpRemove))
 	s.mux.HandleFunc("POST /profile/activitypub/handle", s.user(s.apHandle))
 	s.mux.HandleFunc("POST /profile/activitypub/move", s.user(s.apMove))
 	s.mux.HandleFunc("GET /search", s.user(s.search))

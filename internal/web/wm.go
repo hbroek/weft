@@ -189,7 +189,7 @@ func (s *Server) processUser(ctx context.Context, name string) {
 		return
 	}
 	defer release()
-	for _, dir := range []string{store.QueueOut, store.QueueIn, store.QueueAP} {
+	for _, dir := range []string{store.QueueOut, store.QueueIn, store.QueueAP, store.QueueXP} {
 		items, err := sp.DueQueue(dir, 50)
 		if err != nil {
 			return
@@ -206,6 +206,9 @@ func (s *Server) processUser(ctx context.Context, name string) {
 				note, retry = s.sendMention(ctx, it)
 			case store.QueueAP:
 				note, retry = s.sendActivity(ctx, sp, it)
+				delay, most = apRetryDelay(it.Attempts), maxAPAttempts
+			case store.QueueXP:
+				note, retry = s.sendCrosspost(ctx, sp, it)
 				delay, most = apRetryDelay(it.Attempts), maxAPAttempts
 			default:
 				note, retry = s.receiveMention(ctx, sp, it)

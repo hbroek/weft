@@ -142,6 +142,7 @@ func (s *Server) renderProfile(w http.ResponseWriter, r *http.Request, q *req, s
 	d.Move = s.moveView(r, q)
 	d.Apps = s.appRows(q)
 	d.AP = s.apView(r, q)
+	d.XP = s.xpView(q)
 	s.show(w, "profile", status, d)
 }
 

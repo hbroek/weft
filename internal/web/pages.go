@@ -162,6 +162,19 @@ f.addEventListener('change',function(){
 {{if .AP.Actor}}<p><small>You had this on before: your address stays <code>{{.AP.Actor}}</code>.</small></p>{{else}}<p><small>The address you are known by is fixed when you switch this on: {{.SiteURL}}. If you want a domain of your own, set it up first.</small></p>{{end}}
 <form method="post" action="/profile/activitypub"><input type="hidden" name="enable" value="1"><button>Switch on</button></form>{{end}}
 {{end}}
+{{if .XP}}<hr>
+<h3 id="bluesky">Bluesky</h3>
+<p>Send a copy of your new posts to your Bluesky profile. The post stays here and is the original; the copy links back to it. Replies and reposts are not sent. A short post goes whole; a long one is cut and linked. If you delete a post here, its copy on Bluesky is deleted. If you edit one, the copy is not changed, because Bluesky has no edit.</p>
+{{if .XP.Note}}<p><small>Last time: {{.XP.Note}}</small></p>{{end}}
+<form method="post" action="/profile/bluesky" autocomplete="off">
+<label>Your Bluesky handle <input type="text" name="identifier" value="{{.XP.Identifier}}" placeholder="name.bsky.social" maxlength="253" required></label>
+<label>App password <input type="password" name="secret" autocomplete="new-password" placeholder="{{if .XP.Set}}kept; type a new one to replace it{{else}}xxxx-xxxx-xxxx-xxxx{{end}}" maxlength="100"></label>
+<p><small>Make it on Bluesky, under Settings, Privacy and Security, App Passwords, and leave "Allow access to your direct messages" off. It is kept in your file here, left out of <em>Download my data</em>, and you can revoke it on Bluesky at any time.</small></p>
+<label>Server (leave empty for bsky.social) <input type="text" name="server" value="{{.XP.Server}}" placeholder="https://bsky.social" maxlength="200"></label>
+<label><input type="checkbox" name="auto" value="1"{{if .XP.Auto}} checked{{end}}> Send my new posts</label>
+<p><button>{{if .XP.Set}}Save{{else}}Connect{{end}}</button></p></form>
+{{if .XP.Set}}<form method="post" action="/profile/bluesky/remove"><button>Disconnect</button></form>{{end}}
+{{end}}
 <hr>
 <p><a href="/password">Change password</a></p>
 {{if .Apps}}<hr>
@@ -511,6 +524,7 @@ type pageData struct {
 	Owner                                      bool
 	Apps                                       []appRow   // the profile: apps the owner has connected
 	AP                                         *apView    // the profile: ActivityPub, when the operator has it on
+	XP                                         *xpView    // the profile: crossposting to Bluesky, when the operator has it on
 	OAuth                                      *oauthPage // the consent page of an app
 	Next                                       string     // login: the page to return to after signing in (a path on this host)
 	Posts                                      []pagePost

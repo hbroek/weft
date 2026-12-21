@@ -467,6 +467,7 @@ func (s *Server) announce(r *http.Request, p *store.Post) {
 		s.notify(reqOf(r).sp, s.postURL(r, p.ID), p.InReplyTo)
 	}
 	s.federate(r, p, "create")
+	s.crosspost(r, p, "create")
 	s.refreshOwnFeed(r)
 }
 
@@ -546,6 +547,7 @@ func (s *Server) deletePost(r *http.Request, u *store.User, p *store.Post) error
 		s.notify(reqOf(r).sp, s.postURL(r, p.ID), p.InReplyTo)
 	}
 	s.federate(r, p, "delete")
+	s.crosspost(r, p, "delete")
 	s.refreshOwnFeed(r)
 	return nil
 }

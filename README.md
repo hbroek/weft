@@ -21,6 +21,7 @@ A Weft host: every post, reply and like lives in its author's own RSS 2.0 feed. 
   - [Your profile](#your-profile)
   - [Apps that act for you (OAuth)](#apps-that-act-for-you-oauth)
   - [The fediverse (ActivityPub)](#the-fediverse-activitypub)
+  - [Crossposting to Bluesky](#crossposting-to-bluesky)
   - [Weft it (bookmarklet)](#weft-it-bookmarklet)
   - [Pages as Markdown](#pages-as-markdown)
   - [Which feeds Weft can follow](#which-feeds-weft-can-follow)
@@ -299,7 +300,13 @@ curl -s $SITE/oauth/token -d grant_type=refresh_token -d refresh_token=$REFRESH 
 curl -s $SITE/oauth/revoke -d token=$ACCESS -d client_id=$CLIENT
 ```
 
-### Weft it (bookmarklet)
+### Crossposting to Bluesky
+
+`weft serve -crosspost` (off by default) lets each account send copies of its new posts to its Bluesky profile. The account connects on its profile page with its Bluesky handle and an **app password** (made on Bluesky under Settings, Privacy and Security, App Passwords, without access to direct messages). Weft signs in once when it is saved, so a wrong password is found at once, and keeps the password in the account's file, left out of *Download my data*. The server can be another than bsky.social (a personal data server), over https.
+
+The post stays here and is the original. A new post that is not a reply and not a repost goes when it is published (a post saved unpublished goes when it is published), from the same durable queue as Webmentions and ActivityPub, with the same retries. A short post goes whole, with a card under it that links to the post here; a post with a title, or one longer than Bluesky's 300 characters, is cut with "…" and the link in its text. Deleting a post here deletes its copy. An edit does not reach the copy, because Bluesky has no edit. A refused password is not tried again; the profile page says what happened last. Replies, likes and pictures do not go yet, and nothing comes back from Bluesky yet.
+
+## Weft it (bookmarklet)
 
 Your home page shows a "Weft it" link to drag to the bookmarks bar. Clicking it on any page opens the compose form with the page's title, description and image (from Open Graph or Twitter tags, falling back to the page itself). It also checks whether the page can take a Webmention (a `rel="webmention"` link in the page, or in the `Link` header of its response). If it can, the form starts as a **reply to the page**; if not, as a **bookmark card** (the image, the description as a quote and a link). A link under the form switches between the two, and nothing is published until you press Publish. If the page advertises RSS or Atom feeds (up to five), they are listed above the form with a **Follow** button, or "Following ✓" for those you already follow; the button follows without leaving the form, so what you have typed stays. A reply to a page carries what the page looked like as optional attributes of `weft:context` (`title`, `description`, `image`), so followers see a card for it. The API takes the same as `"context": {"title": "", "description": "", "image": ""}` next to `in_reply_to`.
 

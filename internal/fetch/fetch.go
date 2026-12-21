@@ -405,3 +405,18 @@ func (r *Result) FindRel(rel string) (string, bool) {
 }
 
 var tagRE = regexp.MustCompile(`(?is)<(?:link|a)\b[^>]*>`)
+
+// Do sends a request the caller built, through the same address guard and time limits, and returns the status and the
+// start of the answer's body (at most 1 MB). It is for programs' own APIs, which answer in JSON.
+func (c *Client) Do(req *http.Request) (int, []byte, error) {
+	if req.URL == nil || (req.URL.Scheme != "http" && req.URL.Scheme != "https") || req.URL.Host == "" {
+		return 0, nil, fmt.Errorf("not a http(s) URL: %q", req.URL)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, b, err
+}
