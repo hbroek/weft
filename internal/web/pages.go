@@ -175,6 +175,19 @@ f.addEventListener('change',function(){
 <p><button>{{if .XP.Set}}Save{{else}}Connect{{end}}</button></p></form>
 {{if .XP.Set}}<form method="post" action="/profile/bluesky/remove"><button>Disconnect</button></form>{{end}}
 {{end}}
+{{if .XT}}<hr>
+<h3 id="threads">Threads</h3>
+<p>Send a copy of your new posts to your Threads profile, with a link back; the post here stays the original. Pictures go with it. Replies and reposts are not sent. Deleting a post here deletes its copy on Threads; an edit does not change the copy.</p>
+{{if .XT.Set}}<p>Connected as <strong>@{{.XT.Username}}</strong>{{if .XT.Until}}; the token is good until {{.XT.Until}} and is renewed by itself{{end}}.</p>{{end}}
+{{if .XT.Note}}<p><small>Last time: {{.XT.Note}}</small></p>{{end}}
+<form method="post" action="/profile/threads" autocomplete="off">
+<label>Access token <input type="password" name="token" autocomplete="new-password" placeholder="{{if .XT.Set}}kept; paste a new one to replace it{{else}}the token from your Meta app{{end}}" maxlength="1000"></label>
+<label>App secret (only if the token is a short one; used once, not kept) <input type="password" name="app_secret" autocomplete="new-password" maxlength="200"></label>
+<p><small>In the Meta developer dashboard, make an app with the Threads API, add your Threads account to it as a Threads tester, and ask Threads for a token with the permissions threads_basic, threads_content_publish and threads_delete (the dashboard's token generator leaves out threads_delete: see the README for the sign-in link). The token you get lasts an hour; give the app's secret as well and Weft exchanges it for one that lasts 60 days and renews it. It is kept in your file here, left out of <em>Download my data</em>, and you can revoke it in Meta's settings.</small></p>
+<label><input type="checkbox" name="auto" value="1"{{if .XT.Auto}} checked{{end}}> Send my new posts</label>
+<p><button>{{if .XT.Set}}Save{{else}}Connect{{end}}</button></p></form>
+{{if .XT.Set}}<form method="post" action="/profile/threads/remove"><button>Disconnect</button></form>{{end}}
+{{end}}
 <hr>
 <p><a href="/password">Change password</a></p>
 {{if .Apps}}<hr>
@@ -427,6 +440,7 @@ document.querySelectorAll('form.react').forEach(function(f){
 {{if not .Delete}}<label class="adv">Address <input type="text" name="slug" id="slug" value="{{.Form.Slug}}" maxlength="80"{{if .SlugAuto}} data-auto="1"{{end}} autocapitalize="off" autocorrect="off" spellcheck="false"></label>
 <p class="adv"><small>The end of the post's link. It follows your title or first sentence until you change it, and cannot be changed once the post is saved or published. A short code is added to make it yours alone.</small></p>{{end}}
 {{if and .XPOffer (or .NewPost .Unpublished)}}<p><input type="hidden" name="xpform" value="1"><label><input type="checkbox" name="crosspost" value="1"{{if .XPSend}} checked{{end}}> Send to Bluesky</label></p>{{end}}
+{{if and .XTOffer (or .NewPost .Unpublished)}}<p><input type="hidden" name="xtform" value="1"><label><input type="checkbox" name="crosspost_threads" value="1"{{if .XTSend}} checked{{end}}> Send to Threads</label></p>{{end}}
 <p class="adv"><label><input type="checkbox" id="repost" name="repost" value="1"{{if .Form.Canonical}} checked{{end}}> This is a repost (it first appeared somewhere else)</label></p>
 <label class="adv repostfield">Canonical link <input type="text" name="canonical" value="{{.Form.Canonical}}" inputmode="url" maxlength="2000" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://example.com/the-original-post"></label>
 <p class="adv repostfield"><small>The address of the original. This post will say where it first appeared, and its feed and page will point at it.</small></p>
@@ -586,12 +600,14 @@ type pageData struct {
 	Bookmarklet                          template.URL // javascript: link that sends the current page to /compose; owner's home page only
 	LikesToggle                          string
 	Form                                 struct{ Title, Markdown, Keywords, Slug, Canonical string }
-	SlugAuto                             bool // the address is the suggestion, to follow the title and text until it is reworded
-	NewPost                              bool // the editor writes a new post, which may be saved without publishing it
-	Unpublished                          bool // the editor holds an unpublished post
-	XPOffer, XPSend                      bool // the editor offers to send the post to Bluesky, and the box is ticked
-	UnpublishedCount                     int  // how many posts wait unpublished (the editor's link to them)
-	Confirming                           bool // the unpublished post's page asks whether to publish it
+	SlugAuto                             bool    // the address is the suggestion, to follow the title and text until it is reworded
+	NewPost                              bool    // the editor writes a new post, which may be saved without publishing it
+	Unpublished                          bool    // the editor holds an unpublished post
+	XPOffer, XPSend                      bool    // the editor offers to send the post to Bluesky, and the box is ticked
+	XTOffer, XTSend                      bool    // the same for Threads
+	XT                                   *xtView // the profile: crossposting to Threads, when the operator has it on
+	UnpublishedCount                     int     // how many posts wait unpublished (the editor's link to them)
+	Confirming                           bool    // the unpublished post's page asks whether to publish it
 }
 
 func (s *Server) data(r *http.Request, q *req, title string) pageData {

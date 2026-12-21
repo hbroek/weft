@@ -107,7 +107,7 @@ func (s *Server) apiCreate(w http.ResponseWriter, r *http.Request, q *req) {
 		parent = feed.ParentInfo{Title: in.Context.Title, Description: in.Context.Description, Image: in.Context.Image}
 	}
 	if in.Crosspost != nil && !*in.Crosspost { // keep this post off Bluesky
-		r.Form = url.Values{"xpform": {"1"}} // the box is not ticked
+		r.Form = url.Values{"xpform": {"1"}, "xtform": {"1"}} // no box is ticked
 	}
 	p, msg := s.create(r, q.host, in.Title, in.Markdown, in.Slug, feed.Keywords(in.Keywords), in.Canonical, httpURL(in.InReplyTo), httpURL(in.InReplyToFeed), parent, in.Publish != nil && !*in.Publish)
 	if msg != "" {

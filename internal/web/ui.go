@@ -222,6 +222,10 @@ func (s *Server) editor(w http.ResponseWriter, r *http.Request, q *req, status i
 			d.XPOffer = true
 			d.XPSend = r.FormValue("xpform") != "1" || r.FormValue("crosspost") == "1" // ticked, unless the form that is shown again had it cleared
 		}
+		if a, err := q.sp.XPostAccount(q.host.ID, threads); err == nil && a.Auto && s.threadsOpen(r) {
+			d.XTOffer = true
+			d.XTSend = r.FormValue("xtform") != "1" || r.FormValue("crosspost_threads") == "1"
+		}
 	}
 	d.Form.Title, d.Form.Markdown, d.Form.Keywords = title, markdown, feed.JoinKeywords(keywords)
 	d.PreviewKeywords = keywords
@@ -394,6 +398,9 @@ func (s *Server) editForm(w http.ResponseWriter, r *http.Request, q *req) {
 			d.Form.Canonical, d.Unpublished = p.Canonical, p.Unpublished
 			if c, err := q.sp.XPostCopy(q.host.ID, p.ID, bluesky); err == nil && c.URI == "" {
 				d.XPSend = false
+			}
+			if c, err := q.sp.XPostCopy(q.host.ID, p.ID, threads); err == nil && c.URI == "" {
+				d.XTSend = false
 			}
 		})
 	}

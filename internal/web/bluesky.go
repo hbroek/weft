@@ -118,26 +118,43 @@ func unescape(s string) string {
 
 func bskyFits(t string) bool { return utf8.RuneCountInString(t) <= bskyRunes && len(t) <= bskyBytes }
 
-// bskyCut shortens t to at most max runes and bskyBytes bytes (less room), at a word end when there is one, and adds an
-// ellipsis.
-func bskyCut(t string, room int) string {
-	r := []rune(t)
-	if len(r) > room {
-		r = r[:room]
+// textRules say how long a copy's text may be on a network, and how it counts.
+type textRules struct {
+	max   int              // the most characters
+	bytes int              // the most bytes (0: no limit)
+	cost  func(string) int // how many characters a text counts as
+}
+
+var bskyRules = textRules{max: bskyRunes, bytes: bskyBytes, cost: func(t string) int { return utf8.RuneCountInString(t) }}
+
+func (r textRules) fits(t string) bool {
+	return r.cost(t) <= r.max && (r.bytes == 0 || len(t) <= r.bytes)
+}
+
+// cut shortens t to fit in room characters, at a word end when there is one, and adds an ellipsis.
+func (r textRules) cut(t string, room int) string {
+	rs := []rune(t)
+	for len(rs) > 0 && (r.cost(string(rs)) > room || (r.bytes > 0 && len(string(rs)) > r.bytes-room/10)) {
+		rs = rs[:len(rs)-1]
 	}
-	for len(string(r)) > bskyBytes-room/10 && len(r) > 0 {
-		r = r[:len(r)-1]
-	}
-	out := string(r)
+	out := string(rs)
 	if i := strings.LastIndexAny(out, " \n"); i > len(out)/2 {
 		out = out[:i]
 	}
 	return strings.TrimRight(out, " \n.,;:") + "…"
 }
 
-// bskyText is what the copy says. A titled post, one that does not fit, or one with pictures (which leave no room for
-// a card) is the title and the start of its words with the link; a short one is its words as they are.
+// bskyCut shortens t to at most room runes and the byte limit, at a word end when there is one, with an ellipsis.
+func bskyCut(t string, room int) string { return bskyRules.cut(t, room) }
+
+// bskyText is what the copy says on Bluesky; see crossText.
 func bskyText(title, body, link string, withLink bool) string {
+	return crossText(bskyRules, title, body, link, withLink)
+}
+
+// crossText is what a copy says. A titled post, one that does not fit, or one with pictures (which leave no room for a
+// card) is the title and the start of its words with the link; a short one is its words as they are.
+func crossText(r textRules, title, body, link string, withLink bool) string {
 	whole := body
 	if title != "" {
 		whole = title
@@ -145,18 +162,18 @@ func bskyText(title, body, link string, withLink bool) string {
 			whole += "\n\n" + body
 		}
 	}
-	if title == "" && !withLink && bskyFits(whole) {
+	if title == "" && !withLink && r.fits(whole) {
 		return whole
 	}
 	tail := "\n\n" + link
-	room := bskyRunes - utf8.RuneCountInString(tail) - 1
+	room := r.max - r.cost(tail) - 1
 	if room < 20 {
 		return link
 	}
-	if utf8.RuneCountInString(whole) <= room && len(whole)+len(tail) <= bskyBytes {
+	if r.cost(whole) <= room && (r.bytes == 0 || len(whole)+len(tail) <= r.bytes) {
 		return strings.TrimSpace(whole + tail)
 	}
-	return bskyCut(whole, room) + tail
+	return r.cut(whole, room) + tail
 }
 
 // bskyFacets marks the addresses in the text as links, by their place in bytes, which is how Bluesky counts.
@@ -180,6 +197,7 @@ type bskyPicture struct {
 	Alt           string
 	Blob          json.RawMessage
 	Width, Height int
+	URL           string // for Threads, which fetches the picture itself
 }
 
 // bskyRecord is the post as Bluesky keeps it: with pictures, they are what is under the text; without, a card for the
@@ -220,55 +238,75 @@ func bskyRecord(p *store.Post, link string, pics []bskyPicture) map[string]any {
 	return rec
 }
 
-// xpChoice keeps the author's choice for a post, from the editor's box "Send to Bluesky" (or the API's "crosspost":
-// false): a row with no address says "not this one". It speaks only when the request carried the choice (xpform), and a
-// box that is not ticked is a no. It never undoes a copy that was made.
+// xpNetworks are the networks a post may be copied to: the editor's box for each, and the marker that says the form
+// carried the choice.
+var xpNetworks = []struct{ name, field, marker string }{
+	{bluesky, "crosspost", "xpform"},
+	{threads, "crosspost_threads", "xtform"},
+}
+
+// xpChoice keeps the author's choice for a post, from the editor's boxes "Send to Bluesky" and "Send to Threads" (or the
+// API's "crosspost": false): a row with no address says "not this one". It speaks only when the request carried the
+// choice (the marker), and a box that is not ticked is a no. It never undoes a copy that was made.
 func (s *Server) xpChoice(r *http.Request, p *store.Post) {
-	if !s.cfg.Crosspost || r.FormValue("xpform") != "1" {
+	if !s.cfg.Crosspost {
 		return
 	}
 	q := reqOf(r)
-	c, err := q.sp.XPostCopy(q.host.ID, p.ID, bluesky)
-	switch {
-	case r.FormValue("crosspost") != "1" && err != nil:
-		q.sp.XPostSetCopy(q.host.ID, p.ID, bluesky, "", "skip")
-	case r.FormValue("crosspost") == "1" && err == nil && c.URI == "":
-		q.sp.XPostDropCopy(q.host.ID, p.ID, bluesky)
+	for _, n := range s.xpOpen(r) {
+		if r.FormValue(n.marker) != "1" {
+			continue
+		}
+		c, err := q.sp.XPostCopy(q.host.ID, p.ID, n.name)
+		switch {
+		case r.FormValue(n.field) != "1" && err != nil:
+			q.sp.XPostSetCopy(q.host.ID, p.ID, n.name, "", "skip")
+		case r.FormValue(n.field) == "1" && err == nil && c.URI == "":
+			q.sp.XPostDropCopy(q.host.ID, p.ID, n.name)
+		}
 	}
 }
 
-// crosspost queues the copy of a post (kind create), or the removal of its copy (kind delete).
+// crosspost queues the copy of a post on each network the account has connected (kind create), or the removal of its
+// copies (kind delete).
 func (s *Server) crosspost(r *http.Request, p *store.Post, kind string) {
 	if !s.cfg.Crosspost {
 		return
 	}
 	q := reqOf(r)
-	acct, err := q.sp.XPostAccount(q.host.ID, bluesky)
-	if err != nil {
-		return
-	}
 	id := strconv.FormatInt(p.ID, 10)
-	switch kind {
-	case "create":
-		if _, err := q.sp.XPostCopy(q.host.ID, p.ID, bluesky); err == nil { // sent, or kept off by its author
-			return
-		}
-		if !acct.Auto || p.InReplyTo != "" || p.Canonical != "" || p.Unpublished {
-			return
-		}
-		q.sp.Enqueue(store.QueueXP, q.host.ID, "create:"+id+":"+s.postURL(r, p.ID), bluesky)
-	case "delete":
-		c, err := q.sp.XPostCopy(q.host.ID, p.ID, bluesky)
+	queued := false
+	for _, n := range s.xpOpen(r) {
+		acct, err := q.sp.XPostAccount(q.host.ID, n.name)
 		if err != nil {
-			return
+			continue
 		}
-		if c.URI == "" { // it was kept off Bluesky: nothing there to remove
-			q.sp.XPostDropCopy(q.host.ID, p.ID, bluesky)
-			return
+		switch kind {
+		case "create":
+			if _, err := q.sp.XPostCopy(q.host.ID, p.ID, n.name); err == nil { // sent, or kept off by its author
+				continue
+			}
+			if !acct.Auto || p.InReplyTo != "" || p.Canonical != "" || p.Unpublished {
+				continue
+			}
+			q.sp.Enqueue(store.QueueXP, q.host.ID, "create:"+id+":"+s.postURL(r, p.ID), n.name)
+			queued = true
+		case "delete":
+			c, err := q.sp.XPostCopy(q.host.ID, p.ID, n.name)
+			if err != nil {
+				continue
+			}
+			if c.URI == "" { // it was kept off that network: nothing there to remove
+				q.sp.XPostDropCopy(q.host.ID, p.ID, n.name)
+				continue
+			}
+			q.sp.Enqueue(store.QueueXP, q.host.ID, "delete:"+id, n.name)
+			queued = true
 		}
-		q.sp.Enqueue(store.QueueXP, q.host.ID, "delete:"+id, bluesky)
 	}
-	s.kick()
+	if queued {
+		s.kick()
+	}
 }
 
 // sendCrosspost is one try of a queued job: a copy (create), the removal of a copy (delete) or a look at what has come
@@ -278,7 +316,7 @@ func (s *Server) sendCrosspost(ctx context.Context, sp *store.Space, it store.Qu
 	later := func(n string) (string, bool, time.Duration, int64) { return n, true, 0, 0 }
 	finish := func(n string, again bool) (string, bool, time.Duration, int64) {
 		if u, err := sp.User(); err == nil {
-			sp.XPostNote(u.ID, bluesky, n)
+			sp.XPostNote(u.ID, it.Target, n)
 		}
 		return n, again, 0, 0
 	}
@@ -290,8 +328,11 @@ func (s *Server) sendCrosspost(ctx context.Context, sp *store.Space, it store.Qu
 		return done("unknown user")
 	}
 	acct, err := sp.XPostAccount(u.ID, it.Target)
-	if err != nil || it.Target != bluesky {
+	if err != nil || (it.Target != bluesky && it.Target != threads) {
 		return done("no account to send to")
+	}
+	if it.Target == threads {
+		return s.sendThreads(ctx, sp, u, acct, it)
 	}
 	server, err := bskyServerOf(acct.Server)
 	if err != nil {

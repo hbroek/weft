@@ -162,6 +162,7 @@ func crossposting(t *testing.T) (*Server, string, string, *fakeBluesky) {
 	t.Helper()
 	s, tok := setup(t)
 	s.cfg.Crosspost = true
+	s.cfg.ThreadsHosts = []string{"alice.localhost"}
 	s.web = fetch.New(true)
 	f := newFakeBluesky(t)
 	cookie := ownerCookie(t, s, "alice")

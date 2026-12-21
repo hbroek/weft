@@ -53,6 +53,10 @@ func usage() {
 	os.Exit(2)
 }
 
+// threadsHosts: crossposting to Threads is still in progress (no "Connect Threads" button yet, and Meta's review for other
+// people's accounts is not done), so it is open to this host only and hidden everywhere else.
+var threadsHosts = []string{"weft.henryvandenbroek.com"}
+
 func main() {
 	if len(os.Args) < 2 {
 		usage()
@@ -83,7 +87,7 @@ func main() {
 		adminPublic := fs.Bool("admin-public", false, "with -admin, also serve them at admin.<domain> on the public address: only behind something that checks who asks (Cloudflare Access, a VPN)")
 		signups := fs.Bool("signups", false, "let people sign up with weft.<their domain> at www.<domain>/signup (off: the operator makes the accounts)")
 		activityPub := fs.Bool("activitypub", false, "let an account that turns it on (on its profile page) be found from Mastodon and the rest of the fediverse: WebFinger, the actor and NodeInfo")
-		crosspost := fs.Bool("crosspost", false, "let an account send copies of its new posts to Bluesky (set up on its profile page, with an app password)")
+		crosspost := fs.Bool("crosspost", false, "let an account send copies of its new posts to Bluesky and Threads (set up on its profile page: an app password, a Threads token)")
 		oauthOn := fs.Bool("oauth", false, "let apps that a user approves use the API for them (OAuth 2 with PKCE), in addition to the account's API token")
 		site := fs.String("site", "", "folder of static files (the landing page) served at www.<domain>")
 		fs.Parse(os.Args[2:])
@@ -113,7 +117,7 @@ func main() {
 			log.Fatal("-user is for -host")
 		}
 		if err := serve(*addr, *internal, *db, web.Config{BaseDomain: base, Host: *host, HostUser: *hostUser, Scheme: *scheme, Port: port, AllowPrivate: *dev, Verbose: *verbose, CNAMETarget: *cname, TrustProxy: *trustProxy, NoLimits: *noLimits,
-			MaxImageBytes: *maxImage << 20, MaxUploadBytes: *maxUpload << 20, MaxImagePixels: *pixels * 1_000_000, CompactSide: *side, MediaQuota: mediaQuota, SiteDir: *site, MaxUsers: *maxUsers, Signups: *signups, OAuth: *oauthOn, ActivityPub: *activityPub, Crosspost: *crosspost, Admin: *admin, AdminPublic: *adminPublic}, *poll); err != nil {
+			MaxImageBytes: *maxImage << 20, MaxUploadBytes: *maxUpload << 20, MaxImagePixels: *pixels * 1_000_000, CompactSide: *side, MediaQuota: mediaQuota, SiteDir: *site, MaxUsers: *maxUsers, Signups: *signups, OAuth: *oauthOn, ActivityPub: *activityPub, Crosspost: *crosspost, ThreadsHosts: threadsHosts, Admin: *admin, AdminPublic: *adminPublic}, *poll); err != nil {
 			log.Fatal(err)
 		}
 	case "waitlist":

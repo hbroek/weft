@@ -143,6 +143,9 @@ func (s *Server) renderProfile(w http.ResponseWriter, r *http.Request, q *req, s
 	d.Apps = s.appRows(q)
 	d.AP = s.apView(r, q)
 	d.XP = s.xpView(q)
+	if s.threadsOpen(r) {
+		d.XT = s.xtView(q) // still in progress: see Config.ThreadsHosts
+	}
 	s.show(w, "profile", status, d)
 }
 

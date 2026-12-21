@@ -75,6 +75,10 @@ type Config struct {
 	ActivityPub bool
 	// Crosspost lets an account send copies of its posts to Bluesky (set up on its profile page).
 	Crosspost bool
+	// ThreadsHosts are the hosts whose accounts may send copies to Threads. Threads crossposting is still in progress:
+	// until it is finished (a "Connect Threads" button, and Meta's review for other people's accounts) it is open to
+	// these hosts only, and hidden everywhere else.
+	ThreadsHosts []string
 	// Admin turns on the administration pages for the accounts marked as administrators (weft user admin). They are
 	// served on the private listener (-internal) and, with AdminPublic, also at admin.<BaseDomain> on the public
 	// one, which should then be behind something that checks who asks (Cloudflare Access, a VPN).
@@ -94,6 +98,7 @@ type Server struct {
 	oauthPruned time.Time       // when OAuth data was last pruned; used only by the poller's goroutine
 	mux         *http.ServeMux
 	web         *fetch.Client
+	threadsBase string // the Threads API, when it is not Meta's (tests)
 	// wake nudges the background worker after a Webmention job is queued.
 	wake chan struct{}
 	// adj holds the user's own likes and unlikes not yet in the authors' published counts.
@@ -173,6 +178,8 @@ func New(cfg Config, st *store.Instance) *Server {
 	s.mux.HandleFunc("POST /profile/activitypub", s.user(s.apSwitch))
 	s.mux.HandleFunc("POST /profile/bluesky", s.user(s.xpSave))
 	s.mux.HandleFunc("POST /profile/bluesky/remove", s.user(s.xpRemove))
+	s.mux.HandleFunc("POST /profile/threads", s.user(s.xtSave))
+	s.mux.HandleFunc("POST /profile/threads/remove", s.user(s.xtRemove))
 	s.mux.HandleFunc("POST /profile/activitypub/handle", s.user(s.apHandle))
 	s.mux.HandleFunc("POST /profile/activitypub/move", s.user(s.apMove))
 	s.mux.HandleFunc("GET /search", s.user(s.search))

@@ -48,15 +48,26 @@ func spaceV14(tx *sql.Tx) error {
 	return err
 }
 
+// spaceV15 keeps when a token expires, for a network that gives tokens with an end (Threads: 60 days).
+func spaceV15(tx *sql.Tx) error {
+	var have int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('xpost_account') WHERE name='expires'`).Scan(&have); err != nil || have > 0 {
+		return err
+	}
+	_, err := tx.Exec(`ALTER TABLE xpost_account ADD COLUMN expires INTEGER NOT NULL DEFAULT 0`)
+	return err
+}
+
 // XAccount is where an account sends its posts on one network.
 type XAccount struct {
 	Network    string
-	Server     string // the address of the network's server for this account (a Bluesky PDS)
-	Identifier string // the handle, as it was last known
-	DID        string // the identity the handle belonged to when it was connected: what signs in, so a new handle does not matter
-	Secret     string // an app password; empty in an export
-	Auto       bool   // send new posts without being asked each time
-	Note       string // what happened the last time something was sent
+	Server     string    // the address of the network's server for this account (a Bluesky PDS)
+	Identifier string    // the handle, as it was last known
+	DID        string    // the identity the handle belonged to when it was connected: what signs in, so a new handle does not matter
+	Secret     string    // an app password; empty in an export
+	Auto       bool      // send new posts without being asked each time
+	Note       string    // what happened the last time something was sent
+	Expires    time.Time // when the token stops working (zero: not known, or it does not)
 	Created    time.Time
 }
 
@@ -64,9 +75,9 @@ type XAccount struct {
 func (s *Space) XPostAccount(userID int64, network string) (*XAccount, error) {
 	a := &XAccount{Network: network}
 	var auto int
-	var created int64
-	err := s.db.QueryRow(`SELECT server,identifier,did,secret,auto,note,created FROM xpost_account WHERE user_id=? AND network=?`, userID, network).
-		Scan(&a.Server, &a.Identifier, &a.DID, &a.Secret, &auto, &a.Note, &created)
+	var created, expires int64
+	err := s.db.QueryRow(`SELECT server,identifier,did,secret,auto,note,created,expires FROM xpost_account WHERE user_id=? AND network=?`, userID, network).
+		Scan(&a.Server, &a.Identifier, &a.DID, &a.Secret, &auto, &a.Note, &created, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -74,6 +85,9 @@ func (s *Space) XPostAccount(userID int64, network string) (*XAccount, error) {
 		return nil, err
 	}
 	a.Auto, a.Created = auto != 0, time.Unix(created, 0)
+	if expires > 0 {
+		a.Expires = time.Unix(expires, 0)
+	}
 	return a, nil
 }
 
@@ -94,8 +108,8 @@ func (s *Space) XPostSave(userID int64, a XAccount) error {
 	if _, err := tx.Exec(`DELETE FROM xpost_account WHERE user_id=? AND network=?`, userID, a.Network); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`INSERT INTO xpost_account(user_id,network,server,identifier,did,secret,auto,created) VALUES(?,?,?,?,?,?,?,?)`,
-		userID, a.Network, a.Server, a.Identifier, a.DID, a.Secret, auto, time.Now().Unix()); err != nil {
+	if _, err := tx.Exec(`INSERT INTO xpost_account(user_id,network,server,identifier,did,secret,auto,created,expires) VALUES(?,?,?,?,?,?,?,?,?)`,
+		userID, a.Network, a.Server, a.Identifier, a.DID, a.Secret, auto, time.Now().Unix(), expiresUnix(a.Expires)); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -158,4 +172,29 @@ func (s *Space) RemoveRepliesFrom(postID int64, prefix string) {
 // XPostHandle records the handle the account has now.
 func (s *Space) XPostHandle(userID int64, network, handle string) {
 	s.db.Exec(`UPDATE xpost_account SET identifier=? WHERE user_id=? AND network=?`, handle, userID, network)
+}
+
+func expiresUnix(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
+}
+
+// XPostToken replaces the token of an account, with when it ends.
+func (s *Space) XPostToken(userID int64, network, token string, expires time.Time) {
+	s.db.Exec(`UPDATE xpost_account SET secret=?, expires=? WHERE user_id=? AND network=?`, token, expiresUnix(expires), userID, network)
+}
+
+// EnqueueAfter adds a job that is to run after a wait, unless an identical one is waiting.
+func (s *Space) EnqueueAfter(dir string, userID int64, source, target string, wait time.Duration) error {
+	if err := s.Enqueue(dir, userID, source, target); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`UPDATE wm_queue SET next_try=? WHERE dir=? AND user_id=? AND source=? AND target=? AND done=0`,
+		time.Now().Add(wait).Unix(), dir, userID, source, target)
+	if err != nil {
+		return err
+	}
+	return s.syncWork()
 }
