@@ -72,6 +72,19 @@ func (s *Space) UpsertReply(r Reply) (changed bool, err error) {
 	return !same, nil
 }
 
+// UpsertPendingReply stores a new reply, or refreshes one that is still waiting for approval. A reply the owner has
+// already decided on is not touched, even when that happens between the caller's look and this call: the update itself
+// is conditional on the status, so approved words cannot be changed by their sender afterwards.
+func (s *Space) UpsertPendingReply(r Reply) error {
+	_, err := s.db.Exec(`INSERT INTO replies(post_id,source,feed_url,author,title,text,markdown,published,updated,status,received,root,replies_href)
+		VALUES(?,?,?,?,?,?,?,?,NULL,?,?,?,?)
+		ON CONFLICT(post_id,source) DO UPDATE SET feed_url=excluded.feed_url, author=excluded.author, title=excluded.title,
+		  text=excluded.text, markdown=excluded.markdown, published=excluded.published, root=excluded.root, replies_href=excluded.replies_href
+		WHERE replies.status='pending'`,
+		r.PostID, r.Source, r.FeedURL, r.Author, r.Title, r.Text, r.Markdown, r.Published.Unix(), StatusPending, time.Now().Unix(), r.Root, r.RepliesHref)
+	return err
+}
+
 func sameTime(a, b *time.Time) bool {
 	if a == nil || b == nil {
 		return a == b

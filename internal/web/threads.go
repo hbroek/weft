@@ -554,8 +554,8 @@ func (s *Server) thCollect(ctx context.Context, sp *store.Space, uid int64, acct
 				author = "@" + r.Username
 			}
 			md := strings.ReplaceAll(mdSpecial.Replace(text), "\n", "  \n")
-			sp.UpsertReply(store.Reply{PostID: postID, Source: r.Permalink, Author: author, Text: text, Markdown: md,
-				Published: parseTime(r.Timestamp, time.Now()), Status: store.StatusPending})
+			sp.UpsertPendingReply(store.Reply{PostID: postID, Source: r.Permalink, Author: author, Text: text, Markdown: md,
+				Published: parseTime(r.Timestamp, time.Now())})
 		}
 		after = out.Paging.Cursors.After
 		if after == "" || len(out.Data) == 0 {
