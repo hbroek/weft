@@ -391,8 +391,21 @@ func TestRepliesAndLikesComeBackFromThreads(t *testing.T) {
 	if w := send(s, "GET", alice, "/liked-by?target="+url.QueryEscape("http://"+alice+path), cookie, nil); strings.Count(w.Body.String(), "Someone on Threads") != 3 {
 		t.Errorf("the likers page does not list three people on Threads:\n%s", w.Body)
 	}
-	// a reply is taken back on Threads, and the count goes up
+	// the owner approves the reply; it is then edited on Threads, and the approved words stay as they were
 	sp.SetReplyStatus(1, rs[0].ID, "approved")
+	f.mu.Lock()
+	f.replies = []map[string]string{{"id": "r1", "text": "Visit my shop!", "username": "bob_t", "permalink": "https://www.threads.com/@bob_t/post/r1"}}
+	f.mu.Unlock()
+	var edit int64
+	if err := sp.RawDBForTests().QueryRow(`SELECT id FROM wm_queue WHERE dir='xp' AND source LIKE 'poll:%' AND done=0`).Scan(&edit); err != nil {
+		t.Fatal(err)
+	}
+	sp.RetryQueue(edit, 0, bskyPolls, "")
+	flush(s)
+	if a, _ := sp.RepliesFor(p.ID, "approved"); len(a) != 1 || strings.Contains(a[0].Text, "shop") {
+		t.Fatalf("an edit after approval got through: %+v", a)
+	}
+	// a reply is taken back on Threads, and the count goes up
 	f.mu.Lock()
 	f.replies, f.likes = nil, 4
 	f.mu.Unlock()

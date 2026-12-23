@@ -542,7 +542,10 @@ func (s *Server) thCollect(ctx context.Context, sp *store.Space, uid int64, acct
 				text = string(rs[:maxReplyRunes])
 			}
 			seen[r.Permalink] = true
-			_, perr := sp.ReplyBySource(postID, r.Permalink)
+			prior, perr := sp.ReplyBySource(postID, r.Permalink)
+			if perr == nil && prior.Status != store.StatusPending {
+				continue // the owner has decided on these words: an edit on Threads does not change what was approved
+			}
 			if perr != nil && sp.PendingReplyCount(uid) >= maxPendingReply {
 				continue
 			}
