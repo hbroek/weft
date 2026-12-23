@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/hbroek/weft/internal/feed"
@@ -59,6 +60,14 @@ func (s *Server) likedByPage(w http.ResponseWriter, r *http.Request, q *req) {
 			}
 			d.Likers = append(d.Likers, row)
 		}
+		// Threads says how many liked the copy there, not who: each is listed as someone on Threads
+		n := q.sp.XPostLikes(q.host.ID, threads)[id]
+		for i := 0; i < n && i < maxThreadsLikers; i++ {
+			d.Likers = append(d.Likers, likerRow{Name: "Someone on Threads", Counted: true})
+		}
+		if n > maxThreadsLikers {
+			d.LikeNote = fmt.Sprintf("%d more people on Threads liked it; Threads does not say who.", n-maxThreadsLikers)
+		}
 	} else {
 		if !s.requireOwner(w, r, q) {
 			return
@@ -107,6 +116,9 @@ func (s *Server) likedByPage(w http.ResponseWriter, r *http.Request, q *req) {
 	}
 	s.show(w, "likers", http.StatusOK, d)
 }
+
+// maxThreadsLikers is how many of the likes from Threads a Likes page lists, as nobody in particular.
+const maxThreadsLikers = 20
 
 // maxOtherLikers bounds how many strangers a Likes page lists.
 const maxOtherLikers = 200

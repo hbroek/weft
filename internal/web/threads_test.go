@@ -23,7 +23,11 @@ type fakeThreads struct {
 	published  []string     // the containers that were published
 	deleted    []string
 	refreshed  int
-	token      string // the token that works now
+	token      string              // the token that works now
+	replies    []map[string]string // what the replies call returns
+	likes      int
+	noReplies  bool // the token lacks the permission to read replies
+	noInsights bool // ... or to read insights
 }
 
 const (
@@ -91,6 +95,30 @@ func newFakeThreads(t *testing.T) *fakeThreads {
 		n := len(f.published)
 		f.mu.Unlock()
 		json.NewEncoder(w).Encode(map[string]string{"id": "m" + string(rune('0'+n))})
+	})
+	mux.HandleFunc("GET /v1.0/{id}/replies", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(w, r) {
+			return
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.noReplies {
+			http.Error(w, `{"error":{"message":"(#10) Application does not have permission for this action","code":10}}`, 403)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": f.replies})
+	})
+	mux.HandleFunc("GET /v1.0/{id}/insights", func(w http.ResponseWriter, r *http.Request) {
+		if !auth(w, r) {
+			return
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.noInsights {
+			http.Error(w, `{"error":{"message":"(#10) Application does not have permission for this action","code":10}}`, 403)
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"name": "likes", "period": "lifetime", "values": []map[string]int{{"value": f.likes}}}}})
 	})
 	mux.HandleFunc("GET /v1.0/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
@@ -331,5 +359,70 @@ func TestThreadsIsHiddenOutsideItsHosts(t *testing.T) {
 	s.cfg.ThreadsHosts = []string{"alice.localhost"}
 	if w := send(s, "GET", alice, "/profile", cookie, nil); !strings.Contains(w.Body.String(), "Threads") {
 		t.Fatal("the profile page does not show Threads on its own host")
+	}
+}
+
+func TestRepliesAndLikesComeBackFromThreads(t *testing.T) {
+	s, tok, cookie, f := threadsOn(t)
+	path := createPost(t, s, tok, `{"markdown":"Anyone on Threads?"}`)
+	flush(s)
+	f.mu.Lock()
+	f.replies = []map[string]string{
+		{"id": "r1", "text": "Yes, *here*!\nSecond line", "username": "bob_t", "permalink": "https://www.threads.com/@bob_t/post/r1", "timestamp": "2026-12-22T10:00:00+0000", "hide_status": "NOT_HUSHED"},
+		{"id": "r2", "text": "my own", "username": "alice_t", "permalink": "https://www.threads.com/@alice_t/post/r2"},
+		{"id": "r3", "text": "hidden one", "username": "eve_t", "permalink": "https://www.threads.com/@eve_t/post/r3", "hide_status": "HIDDEN"},
+	}
+	f.likes = 3
+	f.mu.Unlock()
+	flush(s) // the first look comes at once
+	sp := s.space("alice")
+	p, _ := sp.PostBySlug(1, strings.TrimPrefix(path, "/posts/"))
+	rs, _ := sp.RepliesFor(p.ID, "pending")
+	if len(rs) != 1 || rs[0].Author != "@bob_t" || rs[0].Source != "https://www.threads.com/@bob_t/post/r1" ||
+		!strings.Contains(rs[0].Markdown, `Yes, \*here\*!  `) || strings.Contains(rs[0].Markdown, "<") {
+		t.Fatalf("replies: %+v", rs)
+	}
+	if n := sp.XPostLikes(1, threads)[p.ID]; n != 3 {
+		t.Errorf("likes: %d", n)
+	}
+	if w := send(s, "GET", alice, path, "", nil); !strings.Contains(w.Body.String(), "3 likes") {
+		t.Errorf("the post does not count the likes from Threads:\n%s", w.Body)
+	}
+	if w := send(s, "GET", alice, "/liked-by?target="+url.QueryEscape("http://"+alice+path), cookie, nil); strings.Count(w.Body.String(), "Someone on Threads") != 3 {
+		t.Errorf("the likers page does not list three people on Threads:\n%s", w.Body)
+	}
+	// a reply is taken back on Threads, and the count goes up
+	sp.SetReplyStatus(1, rs[0].ID, "approved")
+	f.mu.Lock()
+	f.replies, f.likes = nil, 4
+	f.mu.Unlock()
+	var qid int64
+	if err := sp.RawDBForTests().QueryRow(`SELECT id FROM wm_queue WHERE dir='xp' AND source LIKE 'poll:%' AND done=0`).Scan(&qid); err != nil {
+		t.Fatalf("no look is waiting: %v", err)
+	}
+	sp.RetryQueue(qid, 0, bskyPolls, "")
+	flush(s)
+	if a, _ := sp.RepliesFor(p.ID, "approved"); len(a) != 0 {
+		t.Errorf("a reply that was taken back is still shown: %+v", a)
+	}
+	if n := sp.XPostLikes(1, threads)[p.ID]; n != 4 {
+		t.Errorf("likes: %d", n)
+	}
+}
+
+func TestAThreadsTokenWithoutTheReadPermissionsSaysSo(t *testing.T) {
+	s, tok, _, f := threadsOn(t)
+	f.mu.Lock()
+	f.noReplies, f.noInsights = true, true
+	f.mu.Unlock()
+	createPost(t, s, tok, `{"markdown":"no permission to look"}`)
+	flush(s)
+	flush(s)
+	a, _ := s.space("alice").XPostAccount(1, threads)
+	if !strings.Contains(a.Note, "threads_read_replies") || !strings.Contains(a.Note, "threads_manage_insights") {
+		t.Errorf("the note does not say what is missing: %q", a.Note)
+	}
+	if _, err := s.space("alice").XPostCopy(1, 1, threads); err != nil {
+		t.Error("the copy is no longer known")
 	}
 }

@@ -240,7 +240,13 @@ func (s *Space) Tallies(userID int64) (map[int64]int, error) {
 		}
 		out[id] = n
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for id, n := range s.XPostLikes(userID, "threads") { // Threads says how many, not who: they count all the same
+		out[id] += n
+	}
+	return out, nil
 }
 
 // Likers returns, for each of the user's posts that has any, the names of the senders whose likes

@@ -58,6 +58,17 @@ func spaceV15(tx *sql.Tx) error {
 	return err
 }
 
+// spaceV16 keeps how many likes a copy has on its network. Threads tells how many, not who, so it is a number on the copy
+// and not a row for each person.
+func spaceV16(tx *sql.Tx) error {
+	var have int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('xpost_copy') WHERE name='likes'`).Scan(&have); err != nil || have > 0 {
+		return err
+	}
+	_, err := tx.Exec(`ALTER TABLE xpost_copy ADD COLUMN likes INTEGER NOT NULL DEFAULT 0`)
+	return err
+}
+
 // XAccount is where an account sends its posts on one network.
 type XAccount struct {
 	Network    string
@@ -128,6 +139,30 @@ func (s *Space) XPostRemove(userID int64, network string) error {
 
 // XCopy is a post's copy on a network.
 type XCopy struct{ URI, CID string }
+
+// XPostSetLikes keeps how many likes the copy of a post has on a network.
+func (s *Space) XPostSetLikes(userID, postID int64, network string, n int) error {
+	_, err := s.db.Exec(`UPDATE xpost_copy SET likes=? WHERE user_id=? AND post_id=? AND network=?`, n, userID, postID, network)
+	return err
+}
+
+// XPostLikes returns the likes of each post's copy on a network, for the posts that have any.
+func (s *Space) XPostLikes(userID int64, network string) map[int64]int {
+	out := map[int64]int{}
+	rows, err := s.db.Query(`SELECT post_id,likes FROM xpost_copy WHERE user_id=? AND network=? AND likes>0`, userID, network)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var n int
+		if rows.Scan(&id, &n) == nil {
+			out[id] = n
+		}
+	}
+	return out
+}
 
 // XPostCopy returns the copy of a post on a network, or ErrNotFound.
 func (s *Space) XPostCopy(userID, postID int64, network string) (*XCopy, error) {

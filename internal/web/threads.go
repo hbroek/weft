@@ -326,11 +326,35 @@ func (s *Server) sendThreads(ctx context.Context, sp *store.Space, u *store.User
 		var meta struct{ Permalink string }
 		s.thCall(ctx, "GET", "/v1.0/"+res.ID, url.Values{"fields": {"permalink"}}, acct.Secret, &meta)
 		sp.XPostSetCopy(u.ID, id, threads, res.ID, meta.Permalink)
+		sp.Enqueue(store.QueueXP, u.ID, "poll:"+parts[1], threads) // and then look for what comes back to it
 		n := "sent to Threads: " + orStr(meta.Permalink, res.ID)
 		if len(left) > 0 {
 			n += ". Left out: " + strings.Join(left, "; ")
 		}
 		return finish(n, false)
+	case "poll":
+		id, err := strconv.ParseInt(parts[1], 10, 64)
+		if err != nil {
+			return "unknown job", false, 0, 0
+		}
+		c, err := sp.XPostCopy(u.ID, id, threads)
+		if err != nil || c.URI == "" {
+			return "there is no copy to look at", false, 0, 0
+		}
+		if p, err := sp.Post(u.ID, id); err != nil || p.Deleted {
+			return "the post is gone", false, 0, 0
+		}
+		notes, err := s.thCollect(ctx, sp, u.ID, acct, id, c.URI)
+		if len(notes) > 0 { // say what the token cannot do; what it can do goes on
+			sp.XPostNote(u.ID, threads, strings.Join(notes, ". "))
+		}
+		if err != nil {
+			if e, ok := err.(*thError); ok && (e.Status == http.StatusNotFound || e.Status == http.StatusBadRequest) {
+				return "the copy is no longer on Threads", false, 0, 0
+			}
+			return err.Error(), true, 0, 0
+		}
+		return "looked for replies and likes", true, bskyPollDelay(it.Attempts), bskyPolls
 	case "delete":
 		id, err := strconv.ParseInt(parts[1], 10, 64)
 		if err != nil {
@@ -463,4 +487,105 @@ func (s *Server) xtRemove(w http.ResponseWriter, r *http.Request, q *req) {
 	}
 	q.sp.XPostRemove(q.host.ID, threads)
 	http.Redirect(w, r, "/profile#threads", http.StatusSeeOther)
+}
+
+// ---- what comes back ----
+
+// thWebs are the addresses a reply's permalink may start with.
+var thWebs = []string{"https://www.threads.com/", "https://www.threads.net/", "https://threads.com/", "https://threads.net/"}
+
+func isThreadsSource(src string) bool {
+	for _, w := range thWebs {
+		if strings.HasPrefix(src, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// thNoPermission is true when Threads refused for want of a permission the token does not carry.
+func thNoPermission(err error) bool {
+	e, ok := err.(*thError)
+	return ok && (e.Status == http.StatusForbidden || strings.Contains(strings.ToLower(e.Msg), "permission"))
+}
+
+// thCollect looks at a copy on Threads: the replies to it are kept as replies awaiting approval, as for Bluesky, and
+// the number of likes it has is kept (Threads says how many, not who). It returns notes for what could not be read.
+func (s *Server) thCollect(ctx context.Context, sp *store.Space, uid int64, acct *store.XAccount, postID int64, media string) (notes []string, err error) {
+	seen := map[string]bool{}
+	after, complete := "", false
+	for page := 0; page < 3; page++ {
+		q := url.Values{"fields": {"id,text,username,permalink,timestamp,hide_status"}}
+		if after != "" {
+			q.Set("after", after)
+		}
+		var out struct {
+			Data []struct {
+				ID, Text, Username, Permalink, Timestamp string
+				HideStatus                               string `json:"hide_status"`
+			}
+			Paging struct{ Cursors struct{ After string } }
+		}
+		if err := s.thCall(ctx, "GET", "/v1.0/"+media+"/replies", q, acct.Secret, &out); err != nil {
+			if thNoPermission(err) {
+				notes = append(notes, "Replies were not read: the token lacks the threads_read_replies permission (add it in the Meta dashboard and connect Threads again with a new token)")
+				break
+			}
+			return notes, err
+		}
+		for _, r := range out.Data {
+			text := strings.TrimSpace(r.Text)
+			if r.Permalink == "" || text == "" || r.HideStatus == "HIDDEN" || strings.EqualFold(r.Username, acct.Identifier) {
+				continue
+			}
+			if rs := []rune(text); len(rs) > maxReplyRunes {
+				text = string(rs[:maxReplyRunes])
+			}
+			seen[r.Permalink] = true
+			_, perr := sp.ReplyBySource(postID, r.Permalink)
+			if perr != nil && sp.PendingReplyCount(uid) >= maxPendingReply {
+				continue
+			}
+			author := "someone on Threads"
+			if r.Username != "" {
+				author = "@" + r.Username
+			}
+			md := strings.ReplaceAll(mdSpecial.Replace(text), "\n", "  \n")
+			sp.UpsertReply(store.Reply{PostID: postID, Source: r.Permalink, Author: author, Text: text, Markdown: md,
+				Published: parseTime(r.Timestamp, time.Now()), Status: store.StatusPending})
+		}
+		after = out.Paging.Cursors.After
+		if after == "" || len(out.Data) == 0 {
+			complete = true
+			break
+		}
+	}
+	if complete { // a reply that was taken back on Threads goes from here too
+		for _, st := range []string{store.StatusPending, store.StatusApproved} {
+			old, _ := sp.RepliesFor(postID, st)
+			for _, r := range old {
+				if isThreadsSource(r.Source) && !seen[r.Source] {
+					sp.DeleteReply(postID, r.Source)
+				}
+			}
+		}
+	}
+	var lk struct {
+		Data []struct {
+			Name   string
+			Values []struct{ Value int }
+		}
+	}
+	if err := s.thCall(ctx, "GET", "/v1.0/"+media+"/insights", url.Values{"metric": {"likes"}}, acct.Secret, &lk); err != nil {
+		if thNoPermission(err) {
+			return append(notes, "Likes were not counted: the token lacks the threads_manage_insights permission (add it in the Meta dashboard and connect Threads again with a new token)"), nil
+		}
+		return notes, err
+	}
+	for _, d := range lk.Data {
+		if d.Name == "likes" && len(d.Values) > 0 {
+			sp.XPostSetLikes(uid, postID, threads, d.Values[0].Value)
+		}
+	}
+	return notes, nil
 }
