@@ -33,7 +33,7 @@ func (s *Server) setLike(r *http.Request, u *store.User, target, feedHint string
 	if !was {
 		s.nudgeTally(sp, target, 1)
 	}
-	s.notify(sp, s.likeURL(r, x.ID), target)
+	s.notify(sp, s.likeURL(r, x.ID), cleanTracking(target))
 	if !was {
 		s.federateLike(r, target, true)
 	}
@@ -47,7 +47,7 @@ func (s *Server) removeLike(r *http.Request, u *store.User, target string) error
 		return err
 	}
 	s.nudgeTally(sp, x.Target, -1)
-	s.notify(sp, s.likeURL(r, x.ID), x.Target)
+	s.notify(sp, s.likeURL(r, x.ID), cleanTracking(x.Target))
 	s.federateLike(r, x.Target, false)
 	return nil
 }
@@ -66,7 +66,7 @@ func (s *Server) likesFeed(w http.ResponseWriter, r *http.Request, q *req) {
 	for _, x := range xs {
 		u := s.likeURL(r, x.ID)
 		it := feed.Item{GUID: feed.GUID{IsPermaLink: true, Value: u}, Link: u, PubDate: feed.RFC822(x.Created),
-			LikeOf: &feed.LikeRef{Href: x.Target, Title: x.Parent.Title, Description: x.Parent.Description, Image: x.Parent.Image},
+			LikeOf: &feed.LikeRef{Href: cleanTracking(x.Target), Title: x.Parent.Title, Description: x.Parent.Description, Image: x.Parent.Image},
 			Feed:   &feed.FeedRef{Href: s.base(r) + "/feed.xml", Name: q.host.Display}} // who liked: the channel title says "<name> likes"
 		if x.Created.After(last) {
 			last = x.Created
@@ -105,7 +105,7 @@ func (s *Server) likePage(w http.ResponseWriter, r *http.Request, q *req) {
 		s.show(w, "tombstone", http.StatusGone, d)
 		return
 	}
-	d.Like = &likeData{Author: q.host.Display, Target: x.Target, Card: newParentCard(x.Target, x.Parent)}
+	d.Like = &likeData{Author: q.host.Display, Target: cleanTracking(x.Target), Card: newParentCard(x.Target, x.Parent)}
 	s.show(w, "like", http.StatusOK, d)
 }
 

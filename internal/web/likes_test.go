@@ -1049,3 +1049,30 @@ func TestComposeIgnoresAPageThatIsNotAWebAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestTrackingParametersAreLeftOutOfWhatIsTold(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://x.test/a/?utm_medium=feed&utm_source=fp&utm_campaign=Feed%3A+x": "https://x.test/a/",
+		"https://x.test/a?id=7&utm_source=fp&fbclid=abc&page=2#top":              "https://x.test/a?id=7&page=2#top",
+		"https://x.test/a?UTM_Source=fp":                                         "https://x.test/a",
+		"https://x.test/a?q=a%20b":                                               "https://x.test/a?q=a%20b",
+		"https://x.test/a":                                                       "https://x.test/a",
+	} {
+		if got := cleanTracking(in); got != want {
+			t.Errorf("cleanTracking(%q) = %q, want %q", in, got, want)
+		}
+	}
+	s, tok := setup(t)
+	target := "http://127.0.0.1:1/post/?utm_medium=feed&utm_source=fp"
+	if w := do(s, "POST", alice, "/api/likes", tok, `{"target":"`+target+`"}`); w.Code != 200 {
+		t.Fatalf("like: %d %s", w.Code, w.Body)
+	}
+	var queued string
+	s.space("alice").RawDBForTests().QueryRow(`SELECT target FROM wm_queue WHERE dir='out' ORDER BY id DESC LIMIT 1`).Scan(&queued)
+	if queued != "http://127.0.0.1:1/post/" {
+		t.Errorf("the Webmention is for %q", queued)
+	}
+	if w := send(s, "GET", alice, "/likes/1", "", nil); !strings.Contains(w.Body.String(), `class="u-like-of" href="http://127.0.0.1:1/post/"`) {
+		t.Errorf("the like page links to the address with the tracking tail:\n%s", w.Body)
+	}
+}

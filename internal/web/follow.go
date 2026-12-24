@@ -83,6 +83,34 @@ func itemTarget(it store.TimelineItem) string {
 	return httpURL(it.Link)
 }
 
+// trackingParams are query parameters that say how a link was reached, not what it points at.
+var trackingParams = map[string]bool{"fbclid": true, "gclid": true, "dclid": true, "msclkid": true, "yclid": true, "twclid": true,
+	"igshid": true, "mc_cid": true, "mc_eid": true, "_hsenc": true, "_hsmi": true, "mkt_tok": true}
+
+// cleanTracking removes the tracking parameters (utm_*, fbclid and the like) from an address and leaves the rest as it was.
+// It is for what is told to other sites about a like: a Webmention filed under an address with a tracking tail is never
+// matched to the page it is about.
+func cleanTracking(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.RawQuery == "" {
+		return raw
+	}
+	var keep []string
+	for _, kv := range strings.Split(u.RawQuery, "&") {
+		name, _, _ := strings.Cut(kv, "=")
+		if n, err := url.QueryUnescape(name); err == nil {
+			name = n
+		}
+		name = strings.ToLower(name)
+		if kv == "" || strings.HasPrefix(name, "utm_") || trackingParams[name] {
+			continue
+		}
+		keep = append(keep, kv)
+	}
+	u.RawQuery = strings.Join(keep, "&")
+	return u.String()
+}
+
 // iLike reports whether the user currently likes target.
 func (s *Server) iLike(sp *store.Space, target string) bool {
 	userID := sp.UID()
