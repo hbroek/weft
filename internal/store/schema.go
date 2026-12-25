@@ -88,6 +88,11 @@ CREATE TABLE IF NOT EXISTS replies (
   replies_href TEXT NOT NULL DEFAULT '',
   UNIQUE(post_id, source)
 );
+CREATE TABLE IF NOT EXISTS reply_dismissed (
+  post_id INTEGER NOT NULL,
+  source TEXT NOT NULL,
+  PRIMARY KEY (post_id, source)
+);
 CREATE TABLE IF NOT EXISTS subreplies (
   id INTEGER PRIMARY KEY,
   post_id INTEGER NOT NULL REFERENCES posts(id),

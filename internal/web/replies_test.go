@@ -1,6 +1,8 @@
 package web
 
 import (
+	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -128,5 +130,53 @@ func TestPendingRepliesAreShownToTheOwner(t *testing.T) {
 	}
 	if m, l := hasHint("/"); m || l {
 		t.Errorf("all are approved, yet menu %v line %v", m, l)
+	}
+}
+
+// Dismiss takes a handled reply off the Replies page without changing what it is: a rejected one is still remembered,
+// an approved one still shows under its post, and one that waits for a decision cannot be dismissed.
+func TestDismissingAHandledReply(t *testing.T) {
+	s, tok := setup(t)
+	host := "alice.localhost:8080"
+	do(s, "POST", host, "/api/posts", tok, `{"title":"Pickleball","markdown":"We played."}`)
+	sp := s.space("alice")
+	posts, _ := sp.RecentPosts(sp.UID(), 1)
+	pid := posts[0].ID
+	ck := ownerCookie(t, s, "alice")
+	now := time.Now()
+	for _, src := range []string{"http://dave.example/p/1", "http://erin.example/p/2", "http://fay.example/p/3"} {
+		if _, err := sp.UpsertReply(store.Reply{PostID: pid, Source: src, FeedURL: "http://x.example/feed.xml", Text: "hello " + src,
+			Status: store.StatusPending, Published: now, Received: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ids []int64
+	all, _ := sp.RepliesForUser(sp.UID(), "")
+	for i := len(all) - 1; i >= 0; i-- {
+		ids = append(ids, all[i].ID)
+	}
+	sp.SetReplyStatus(sp.UID(), ids[0], store.StatusApproved)
+	sp.SetReplyStatus(sp.UID(), ids[1], store.StatusRejected)
+	page := func() string { return do3(s, "GET", host, "/replies", ck).Body.String() }
+	if p := page(); strings.Count(p, ">Dismiss<") != 2 {
+		t.Fatalf("want a Dismiss button on the two handled replies only:\n%s", p)
+	}
+	dismiss := func(id int64) int {
+		return form(s, "POST", fmt.Sprintf("/replies/%d/status", id), ck, url.Values{"dismiss": {"1"}}, "").Code
+	}
+	if c := dismiss(ids[2]); c != http.StatusBadRequest {
+		t.Errorf("a pending reply was dismissed: %d", c)
+	}
+	dismiss(ids[0])
+	dismiss(ids[1])
+	p := page()
+	if strings.Contains(p, "dave.example") || strings.Contains(p, "erin.example") || !strings.Contains(p, "fay.example") {
+		t.Errorf("after dismissing, the page shows:\n%s", p)
+	}
+	if rs, _ := sp.RepliesForUser(sp.UID(), store.StatusApproved); len(rs) != 1 {
+		t.Errorf("the dismissed approved reply is gone from its post")
+	}
+	if rs, _ := sp.RepliesForUser(sp.UID(), store.StatusRejected); len(rs) != 1 {
+		t.Errorf("the dismissed rejected reply is not remembered")
 	}
 }

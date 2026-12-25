@@ -185,6 +185,7 @@ func (s *Server) moderation(w http.ResponseWriter, r *http.Request, q *req) {
 	}
 	// pending first, then the rest
 	var rows []modRow
+	gone, _ := q.sp.DismissedReplies()
 	for _, st := range []string{store.StatusPending, store.StatusApproved, store.StatusRejected} {
 		rs, err := q.sp.RepliesForUser(q.host.ID, st)
 		if err != nil {
@@ -192,6 +193,9 @@ func (s *Server) moderation(w http.ResponseWriter, r *http.Request, q *req) {
 			return
 		}
 		for _, x := range rs {
+			if gone.Has(x.PostID, x.Source) {
+				continue
+			}
 			rows = append(rows, modRow{ID: x.ID, PostID: x.PostID, Author: orStr(x.Author, x.FeedURL), Source: httpURL(x.Source),
 				Title: x.Title, Status: x.Status, PostURL: s.postURL(r, x.PostID), HTML: renderRemote(x.Markdown, x.Text), MD: orStr(x.Markdown, x.Text)})
 		}
@@ -208,6 +212,14 @@ func (s *Server) moderateForm(w http.ResponseWriter, r *http.Request, q *req) {
 	id, ok := postID(r)
 	if !ok {
 		http.NotFound(w, r)
+		return
+	}
+	if r.FormValue("dismiss") != "" {
+		if err := q.sp.DismissReply(q.host.ID, id); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		http.Redirect(w, r, "/replies", http.StatusSeeOther)
 		return
 	}
 	postID, err := q.sp.SetReplyStatus(q.host.ID, id, r.FormValue("status"))

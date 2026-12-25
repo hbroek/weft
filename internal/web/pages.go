@@ -418,7 +418,8 @@ document.querySelectorAll('form.react').forEach(function(f){
 <p><a href="{{.Source}}">{{.Source}}</a></p>
 <form method="post" action="/replies/{{.ID}}/status">
 {{if ne .Status "approved"}}<button name="status" value="approved">Approve</button>{{end}}
-{{if ne .Status "rejected"}}<button name="status" value="rejected">Reject</button>{{end}}</form>
+{{if ne .Status "rejected"}}<button name="status" value="rejected">Reject</button>{{end}}
+{{if ne .Status "pending"}}<button name="dismiss" value="1" title="Take this off the list; it stays {{.Status}}">Dismiss</button>{{end}}</form>
 </article>{{else}}<p>No replies yet.</p>{{end}}
 {{template "foot"}}{{end}}
 {{define "cheatrows"}}<dl>{{range .}}<dt><code>{{.Syntax}}</code></dt><dd>{{.Shown}}</dd>{{end}}</dl>{{end}}

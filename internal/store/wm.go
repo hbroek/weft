@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -194,6 +195,54 @@ func (s *Space) SetReplyStatus(userID, replyID int64, status string) (postID int
 	}
 	_, err = s.db.Exec(`UPDATE replies SET status=? WHERE id=?`, status, replyID)
 	return postID, err
+}
+
+// DismissReply hides a reply the owner has already approved or rejected from the Replies page. It stays as it is
+// everywhere else, and a rejected one is still remembered, so it does not come back as pending. A reply that waits
+// for a decision cannot be dismissed.
+func (s *Space) DismissReply(userID, replyID int64) error {
+	var postID int64
+	var source, status string
+	err := s.db.QueryRow(`SELECT r.post_id, r.source, r.status FROM replies r JOIN posts p ON p.id=r.post_id WHERE r.id=? AND p.user_id=?`,
+		replyID, userID).Scan(&postID, &source, &status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if status == StatusPending {
+		return ErrInvalid
+	}
+	_, err = s.db.Exec(`INSERT OR IGNORE INTO reply_dismissed(post_id, source) VALUES(?,?)`, postID, source)
+	return err
+}
+
+// ReplyDismissed says whether a reply was dismissed.
+type ReplyDismissed map[string]bool
+
+// Has reports whether the reply to postID from source was dismissed.
+func (d ReplyDismissed) Has(postID int64, source string) bool {
+	return d[fmt.Sprintf("%d\x00%s", postID, source)]
+}
+
+// DismissedReplies is the set of replies hidden from the Replies page.
+func (s *Space) DismissedReplies() (ReplyDismissed, error) {
+	rows, err := s.db.Query(`SELECT post_id, source FROM reply_dismissed`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := ReplyDismissed{}
+	for rows.Next() {
+		var id int64
+		var src string
+		if err := rows.Scan(&id, &src); err != nil {
+			return nil, err
+		}
+		out[fmt.Sprintf("%d\x00%s", id, src)] = true
+	}
+	return out, rows.Err()
 }
 
 // ApprovedCounts maps post id to its number of approved replies.
