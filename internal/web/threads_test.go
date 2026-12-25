@@ -439,3 +439,37 @@ func TestAThreadsTokenWithoutTheReadPermissionsSaysSo(t *testing.T) {
 		t.Error("the copy is no longer known")
 	}
 }
+
+// A published post that never reached Threads (the token had expired, say) can be sent from its editor; one that is
+// there already is not offered again.
+func TestAPublishedPostCanBeSentToThreadsLater(t *testing.T) {
+	s, tok, cookie, f := threadsOn(t)
+	path := createPost(t, s, tok, `{"markdown":"missed the first time","crosspost":false}`)
+	flush(s)
+	if len(f.made()) != 0 {
+		t.Fatalf("a post kept off Threads was sent")
+	}
+	edit := path + "/edit"
+	btn := "Send this post to Threads now"
+	if p := send(s, "GET", alice, edit, cookie, nil).Body.String(); !strings.Contains(p, btn) || !strings.Contains(p, `action="`+path+`/send/threads"`) {
+		t.Fatalf("the editor does not offer it:\n%s", p)
+	}
+	send(s, "POST", alice, path+"/send/threads", "", url.Values{}) // a visitor is turned away
+	flush(s)
+	if len(f.made()) != 0 {
+		t.Errorf("a visitor sent the post")
+	}
+	if w := send(s, "POST", alice, path+"/send/threads", cookie, url.Values{}); w.Code != 303 {
+		t.Fatalf("send: %d %s", w.Code, w.Body)
+	}
+	flush(s)
+	if len(f.made()) != 1 {
+		t.Fatalf("Threads got %d posts, want 1", len(f.made()))
+	}
+	if p := send(s, "GET", alice, edit, cookie, nil).Body.String(); strings.Contains(p, btn) {
+		t.Errorf("it is offered again once it is there")
+	}
+	if w := send(s, "POST", alice, path+"/send/threads", cookie, url.Values{}); w.Code != 404 {
+		t.Errorf("sending it twice: %d", w.Code)
+	}
+}

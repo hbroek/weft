@@ -122,6 +122,7 @@ func (s *Space) DeleteReply(postID int64, source string) (*Reply, error) {
 	if _, err := s.db.Exec(`DELETE FROM replies WHERE post_id=? AND source=?`, postID, source); err != nil {
 		return nil, err
 	}
+	s.db.Exec(`DELETE FROM reply_dismissed WHERE post_id=? AND source=?`, postID, source)
 	_, err = s.db.Exec(`DELETE FROM subreplies WHERE post_id=? AND via=?`, postID, source)
 	return prior, err
 }
@@ -194,6 +195,10 @@ func (s *Space) SetReplyStatus(userID, replyID int64, status string) (postID int
 		return 0, err
 	}
 	_, err = s.db.Exec(`UPDATE replies SET status=? WHERE id=?`, status, replyID)
+	if err == nil {
+		// a new decision puts the reply back on the Replies page
+		s.db.Exec(`DELETE FROM reply_dismissed WHERE post_id=? AND source=(SELECT source FROM replies WHERE id=?)`, postID, replyID)
+	}
 	return postID, err
 }
 

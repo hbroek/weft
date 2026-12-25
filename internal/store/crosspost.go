@@ -201,6 +201,7 @@ func (s *Space) XPostDropCopy(userID, postID int64, network string) error {
 // of the post is gone.
 func (s *Space) RemoveRepliesFrom(postID int64, prefix string) {
 	s.db.Exec(`DELETE FROM replies WHERE post_id=? AND substr(source,1,?)=?`, postID, len(prefix), prefix)
+	s.db.Exec(`DELETE FROM reply_dismissed WHERE post_id=? AND substr(source,1,?)=?`, postID, len(prefix), prefix)
 	s.db.Exec(`DELETE FROM likes_in WHERE post_id=? AND substr(source,1,?)=?`, postID, len(prefix), prefix)
 }
 

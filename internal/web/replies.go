@@ -193,7 +193,7 @@ func (s *Server) moderation(w http.ResponseWriter, r *http.Request, q *req) {
 			return
 		}
 		for _, x := range rs {
-			if gone.Has(x.PostID, x.Source) {
+			if st != store.StatusPending && gone.Has(x.PostID, x.Source) {
 				continue
 			}
 			rows = append(rows, modRow{ID: x.ID, PostID: x.PostID, Author: orStr(x.Author, x.FeedURL), Source: httpURL(x.Source),

@@ -447,6 +447,7 @@ document.querySelectorAll('form.react').forEach(function(f){
 <p class="adv repostfield"><small>The address of the original. This post will say where it first appeared, and its feed and page will point at it.</small></p>
 <p class="advrow"><label><input type="checkbox" id="adv"{{if .Advanced}} checked{{end}}> Advanced</label> <small>title, keywords, address, repost link and Markdown help</small></p>
 <p><button>{{.Button}}</button>{{if .NewPost}} <button class="linkbtn" name="unpublished" value="1">Save without publishing</button>{{end}}{{if .Unpublished}} <button class="linkbtn" name="publish" value="1">Publish…</button>{{end}}</p>{{if and .NewPost .UnpublishedCount}}<p><small><a href="/unpublished">{{.UnpublishedCount}} not published</a></small></p>{{end}}</form>
+{{range .SendNow}}<form method="post" action="{{.Action}}"><p><button class="linkbtn">Send this post to {{.Name}} now</button> <small>It has no copy there yet.</small></p></form>{{end}}
 <h3>Preview</h3>
 <article id="preview" class="h-entry"><h3 id="preview-title"{{if not .Form.Title}} hidden{{end}}>{{.Form.Title}}</h3><div id="preview-body">{{if .Preview}}{{.Preview}}{{else}}<p class="empty">Nothing to preview yet.</p>{{end}}</div>
 <p class="kw" id="preview-kw"{{if not .PreviewKeywords}} hidden{{end}}>{{range .PreviewKeywords}}<span>{{.}}</span>{{end}}</p></article>
@@ -535,6 +536,9 @@ type pagePost struct {
 	HasThread                  bool // it replies to something or has approved replies
 }
 
+// sendNow is one button on a published post's editor: send it to a network now.
+type sendNow struct{ Name, Action string }
+
 type pageData struct {
 	Title, FeedURL, WebmentionURL, Author, Bio string
 	Owner                                      bool
@@ -601,14 +605,15 @@ type pageData struct {
 	Bookmarklet                          template.URL // javascript: link that sends the current page to /compose; owner's home page only
 	LikesToggle                          string
 	Form                                 struct{ Title, Markdown, Keywords, Slug, Canonical string }
-	SlugAuto                             bool    // the address is the suggestion, to follow the title and text until it is reworded
-	NewPost                              bool    // the editor writes a new post, which may be saved without publishing it
-	Unpublished                          bool    // the editor holds an unpublished post
-	XPOffer, XPSend                      bool    // the editor offers to send the post to Bluesky, and the box is ticked
-	XTOffer, XTSend                      bool    // the same for Threads
-	XT                                   *xtView // the profile: crossposting to Threads, when the operator has it on
-	UnpublishedCount                     int     // how many posts wait unpublished (the editor's link to them)
-	Confirming                           bool    // the unpublished post's page asks whether to publish it
+	SlugAuto                             bool      // the address is the suggestion, to follow the title and text until it is reworded
+	NewPost                              bool      // the editor writes a new post, which may be saved without publishing it
+	Unpublished                          bool      // the editor holds an unpublished post
+	XPOffer, XPSend                      bool      // the editor offers to send the post to Bluesky, and the box is ticked
+	XTOffer, XTSend                      bool      // the same for Threads
+	SendNow                              []sendNow // a published post's editor offers to send it to a network it is not on
+	XT                                   *xtView   // the profile: crossposting to Threads, when the operator has it on
+	UnpublishedCount                     int       // how many posts wait unpublished (the editor's link to them)
+	Confirming                           bool      // the unpublished post's page asks whether to publish it
 }
 
 func (s *Server) data(r *http.Request, q *req, title string) pageData {

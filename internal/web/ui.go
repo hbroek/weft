@@ -402,8 +402,54 @@ func (s *Server) editForm(w http.ResponseWriter, r *http.Request, q *req) {
 			if c, err := q.sp.XPostCopy(q.host.ID, p.ID, threads); err == nil && c.URI == "" {
 				d.XTSend = false
 			}
+			d.SendNow = s.sendNowOffers(r, q, p, path)
 		})
 	}
+}
+
+// sendNowOffers lists the networks a published post could be sent to now: it is connected, and the post has no copy there.
+func (s *Server) sendNowOffers(r *http.Request, q *req, p *store.Post, path string) []sendNow {
+	if !s.cfg.Crosspost || p.Unpublished || p.Deleted || p.InReplyTo != "" || p.Canonical != "" {
+		return nil
+	}
+	var out []sendNow
+	for _, n := range s.xpOpen(r) {
+		if _, err := q.sp.XPostAccount(q.host.ID, n.name); err != nil {
+			continue
+		}
+		if c, err := q.sp.XPostCopy(q.host.ID, p.ID, n.name); err == nil && c.URI != "" {
+			continue
+		}
+		name := "Bluesky"
+		if n.name == threads {
+			name = "Threads"
+		}
+		out = append(out, sendNow{Name: name, Action: path + "/send/" + n.name})
+	}
+	return out
+}
+
+// sendNow queues the copy of an already published post on a network it is not on, whatever the account's setting for
+// new posts, and shows the post.
+func (s *Server) sendNowForm(w http.ResponseWriter, r *http.Request, q *req) {
+	p := s.ownPost(w, r, q)
+	if p == nil {
+		return
+	}
+	for _, o := range s.sendNowOffers(r, q, p, "") {
+		if o.Action != "/send/"+r.PathValue("network") {
+			continue
+		}
+		network := r.PathValue("network")
+		if c, err := q.sp.XPostCopy(q.host.ID, p.ID, network); err == nil && c.URI == "" {
+			q.sp.XPostDropCopy(q.host.ID, p.ID, network) // kept off before: not any more
+		}
+		q.sp.Enqueue(store.QueueXP, q.host.ID, "create:"+strconv.FormatInt(p.ID, 10)+":"+s.postURL(r, p.ID), network)
+		s.kick()
+		http.Redirect(w, r, "/posts/"+p.Slug, http.StatusSeeOther)
+		return
+	}
+	http.NotFound(w, r)
 }
 
 func (s *Server) edit(w http.ResponseWriter, r *http.Request, q *req) {

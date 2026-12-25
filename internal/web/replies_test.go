@@ -180,3 +180,29 @@ func TestDismissingAHandledReply(t *testing.T) {
 		t.Errorf("the dismissed rejected reply is not remembered")
 	}
 }
+
+// A dismissal must not hide a later reply from the same address: one that is deleted and comes back is pending and shown.
+func TestADismissedReplyThatComesBackIsShown(t *testing.T) {
+	s, tok := setup(t)
+	host := "alice.localhost:8080"
+	do(s, "POST", host, "/api/posts", tok, `{"title":"Pickleball","markdown":"We played."}`)
+	sp := s.space("alice")
+	posts, _ := sp.RecentPosts(sp.UID(), 1)
+	pid := posts[0].ID
+	ck := ownerCookie(t, s, "alice")
+	now := time.Now()
+	src := "http://dave.example/p/1"
+	sp.UpsertReply(store.Reply{PostID: pid, Source: src, FeedURL: "http://x.example/feed.xml", Text: "first",
+		Status: store.StatusPending, Published: now, Received: now})
+	rs, _ := sp.RepliesForUser(sp.UID(), "")
+	sp.SetReplyStatus(sp.UID(), rs[0].ID, store.StatusRejected)
+	if err := sp.DismissReply(sp.UID(), rs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	sp.DeleteReply(pid, src)
+	sp.UpsertReply(store.Reply{PostID: pid, Source: src, FeedURL: "http://x.example/feed.xml", Text: "second",
+		Status: store.StatusPending, Published: now, Received: now})
+	if p := do3(s, "GET", host, "/replies", ck).Body.String(); !strings.Contains(p, "second") {
+		t.Errorf("a reply from a dismissed address is hidden:\n%s", p)
+	}
+}
