@@ -105,7 +105,7 @@ func (s *Server) likePage(w http.ResponseWriter, r *http.Request, q *req) {
 		s.show(w, "tombstone", http.StatusGone, d)
 		return
 	}
-	d.Like = &likeData{Author: q.host.Display, Target: cleanTracking(x.Target), Card: newParentCard(x.Target, x.Parent), Final: s.finalAddress(r.Context(), x.Target)}
+	d.Like = &likeData{Author: q.host.Display, Target: cleanTracking(x.Target), Card: newParentCard(x.Target, x.Parent), Final: s.finalAddress(x.Target)}
 	s.show(w, "like", http.StatusOK, d)
 }
 

@@ -127,27 +127,17 @@ func (s *Server) keepFinal(target string, e finalEntry) {
 	s.finals[target] = e
 }
 
-// finalAddress is where target ends up after its redirects, without tracking parameters, or "" when it ends where it
-// began (or cannot be reached). A feed's links often pass through a redirector, and a Webmention only reaches the page
-// under the address that page is known by. The answer is kept for an hour, and a failure for ten minutes.
-func (s *Server) finalAddress(ctx context.Context, target string) string {
-	s.finalsMu.Lock()
-	e, ok := s.finals[target]
-	s.finalsMu.Unlock()
-	if ok && time.Since(e.at) < time.Hour {
-		return e.url
-	}
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	res, err := s.web.Get(ctx, target)
-	if err != nil {
-		s.keepFinal(target, finalEntry{"", time.Now().Add(-50 * time.Minute)})
-		return ""
-	}
-	s.rememberFinal(target, res.URL)
+// finalAddress is where target ended up after its redirects, without tracking parameters, as the last Webmention sent
+// for it found out, or "" when that is not known or it ends where it started. It only reads what sendMention has
+// remembered: a visitor's request never makes this server fetch anything.
+func (s *Server) finalAddress(target string) string {
 	s.finalsMu.Lock()
 	defer s.finalsMu.Unlock()
-	return s.finals[target].url
+	e, ok := s.finals[target]
+	if !ok || time.Since(e.at) >= time.Hour*24 {
+		return ""
+	}
+	return e.url
 }
 
 // isLikeSource says whether a Webmention's source is one of this site's like pages, whose markup is made to name the
@@ -298,7 +288,7 @@ func (s *Server) sendMention(ctx context.Context, it store.QueueItem) (note stri
 	target := it.Target
 	if isLikeSource(it.Source) { // the like page names the address the liked page ends up at: that is the target
 		s.rememberFinal(it.Target, res.URL)
-		if f := s.finalAddress(ctx, it.Target); f != "" {
+		if f := s.finalAddress(it.Target); f != "" {
 			target = f
 		}
 	}
