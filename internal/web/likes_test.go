@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hbroek/weft/internal/fetch"
 	"github.com/hbroek/weft/internal/store"
 )
 
@@ -1074,5 +1075,40 @@ func TestTrackingParametersAreLeftOutOfWhatIsTold(t *testing.T) {
 	}
 	if w := send(s, "GET", alice, "/likes/1", "", nil); !strings.Contains(w.Body.String(), `class="u-like-of" href="http://127.0.0.1:1/post/"`) {
 		t.Errorf("the like page links to the address with the tracking tail:\n%s", w.Body)
+	}
+}
+
+// A feed's links often pass through a redirector. The Webmention goes to where the page ends up, and the like page
+// names that address, so that the receiver finds the link it was told about.
+func TestALikeOfARedirectedAddressIsToldToTheFinalPage(t *testing.T) {
+	var got url.Values
+	mux := http.NewServeMux()
+	var srvURL string
+	mux.HandleFunc("/go/1", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/post/?utm_source=feed&utm_medium=x", http.StatusFound)
+	})
+	mux.HandleFunc("/post/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`<html><head><title>The post</title><link rel="webmention" href="` + srvURL + `/wm"></head><body>hi</body></html>`))
+	})
+	mux.HandleFunc("/wm", func(w http.ResponseWriter, r *http.Request) {
+		r.ParseForm()
+		got = r.PostForm
+		w.WriteHeader(202)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	srvURL = srv.URL
+	s, tok := setup(t)
+	s.web = fetch.New(true)
+	if w := do(s, "POST", alice, "/api/likes", tok, `{"target":"`+srv.URL+`/go/1"}`); w.Code != 200 {
+		t.Fatalf("like: %d %s", w.Code, w.Body)
+	}
+	flush(s)
+	if got.Get("target") != srv.URL+"/post/" || !strings.HasSuffix(got.Get("source"), "/likes/1") {
+		t.Fatalf("the Webmention that was sent: %v", got)
+	}
+	if w := send(s, "GET", alice, "/likes/1", "", nil); strings.Count(w.Body.String(), `class="u-like-of"`) != 2 || !strings.Contains(w.Body.String(), `class="u-like-of" href="`+srv.URL+`/post/"`) {
+		t.Errorf("the like page does not name the final address:\n%s", w.Body)
 	}
 }

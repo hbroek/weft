@@ -105,12 +105,13 @@ func (s *Server) likePage(w http.ResponseWriter, r *http.Request, q *req) {
 		s.show(w, "tombstone", http.StatusGone, d)
 		return
 	}
-	d.Like = &likeData{Author: q.host.Display, Target: cleanTracking(x.Target), Card: newParentCard(x.Target, x.Parent)}
+	d.Like = &likeData{Author: q.host.Display, Target: cleanTracking(x.Target), Card: newParentCard(x.Target, x.Parent), Final: s.finalAddress(r.Context(), x.Target)}
 	s.show(w, "like", http.StatusOK, d)
 }
 
 type likeData struct {
 	Author, Target string
+	Final          string      // where the liked address ends up after its redirects, when that is another address
 	Card           *parentCard // what the liked page looked like, when the like says
 }
 

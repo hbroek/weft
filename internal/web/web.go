@@ -99,6 +99,8 @@ type Server struct {
 	mux         *http.ServeMux
 	web         *fetch.Client
 	threadsBase string // the Threads API, when it is not Meta's (tests)
+	finalsMu    sync.Mutex
+	finals      map[string]finalEntry // where a liked address ends up after its redirects, kept for an hour
 	// wake nudges the background worker after a Webmention job is queued.
 	wake chan struct{}
 	// adj holds the user's own likes and unlikes not yet in the authors' published counts.

@@ -285,7 +285,7 @@ b.addEventListener('click',function(){if(navigator.clipboard&&navigator.clipboar
 {{define "like"}}{{template "head" .}}<article class="h-entry">
 {{template "authorcard" .}}
 <p class="p-content">{{.Like.Author}} liked
-<a class="u-like-of" href="{{.Like.Target}}">{{.Like.Target}}</a></p>{{if .Like.Card}}{{template "parentcard" .Like.Card}}{{end}}</article>
+<a class="u-like-of" href="{{.Like.Target}}">{{.Like.Target}}</a></p>{{if .Like.Final}}<p><small>The page itself: <a class="u-like-of" href="{{.Like.Final}}">{{.Like.Final}}</a></small></p>{{end}}{{if .Like.Card}}{{template "parentcard" .Like.Card}}{{end}}</article>
 {{template "foot"}}{{end}}
 {{define "unpublished"}}{{template "head" .}}{{range .Posts}}{{if $.Confirming}}<h2>Publish this post?</h2>
 <p>Anyone will be able to read it. It goes out to your feed and followers{{if .InReplyTo}}, and the post it replies to is told{{end}}. A published post cannot be made unpublished again, only removed.</p>{{else}}<p class="pending"><strong>Not published.</strong> Only you can see this.</p>{{end}}

@@ -102,6 +102,61 @@ func (s *Server) localPostID(sp *store.Space, base, raw string) (int64, bool) {
 	return p.ID, true
 }
 
+// finalEntry is where an address ended up after its redirects (empty: it ended where it began), and when that was found out.
+type finalEntry struct {
+	url string
+	at  time.Time
+}
+
+// rememberFinal keeps where target ended up. The address is cleaned of tracking parameters; one that is the same as the
+// target's own cleaned address is no redirect at all.
+func (s *Server) rememberFinal(target, final string) {
+	f := cleanTracking(final)
+	if f == cleanTracking(target) {
+		f = ""
+	}
+	s.keepFinal(target, finalEntry{f, time.Now()})
+}
+
+func (s *Server) keepFinal(target string, e finalEntry) {
+	s.finalsMu.Lock()
+	defer s.finalsMu.Unlock()
+	if s.finals == nil || len(s.finals) > 2000 {
+		s.finals = map[string]finalEntry{}
+	}
+	s.finals[target] = e
+}
+
+// finalAddress is where target ends up after its redirects, without tracking parameters, or "" when it ends where it
+// began (or cannot be reached). A feed's links often pass through a redirector, and a Webmention only reaches the page
+// under the address that page is known by. The answer is kept for an hour, and a failure for ten minutes.
+func (s *Server) finalAddress(ctx context.Context, target string) string {
+	s.finalsMu.Lock()
+	e, ok := s.finals[target]
+	s.finalsMu.Unlock()
+	if ok && time.Since(e.at) < time.Hour {
+		return e.url
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	res, err := s.web.Get(ctx, target)
+	if err != nil {
+		s.keepFinal(target, finalEntry{"", time.Now().Add(-50 * time.Minute)})
+		return ""
+	}
+	s.rememberFinal(target, res.URL)
+	s.finalsMu.Lock()
+	defer s.finalsMu.Unlock()
+	return s.finals[target].url
+}
+
+// isLikeSource says whether a Webmention's source is one of this site's like pages, whose markup is made to name the
+// address the liked page ends up at.
+func isLikeSource(source string) bool {
+	u, err := url.Parse(source)
+	return err == nil && strings.HasPrefix(u.Path, "/likes/")
+}
+
 // notify queues an outgoing Webmention.
 func (s *Server) notify(sp *store.Space, source, target string) {
 	if err := sp.Enqueue(store.QueueOut, sp.UID(), source, target); err == nil {
@@ -240,7 +295,14 @@ func (s *Server) sendMention(ctx context.Context, it store.QueueItem) (note stri
 	if !ok {
 		return "target has no webmention endpoint", false
 	}
-	code, err := s.web.PostForm(ctx, endpoint, url.Values{"source": {it.Source}, "target": {it.Target}})
+	target := it.Target
+	if isLikeSource(it.Source) { // the like page names the address the liked page ends up at: that is the target
+		s.rememberFinal(it.Target, res.URL)
+		if f := s.finalAddress(ctx, it.Target); f != "" {
+			target = f
+		}
+	}
+	code, err := s.web.PostForm(ctx, endpoint, url.Values{"source": {it.Source}, "target": {target}})
 	switch {
 	case err != nil:
 		return err.Error(), true
