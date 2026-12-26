@@ -17,17 +17,18 @@ import (
 
 // fakeThreads answers like the Threads API: it knows one account and keeps what is made.
 type fakeThreads struct {
-	srv        *httptest.Server
-	mu         sync.Mutex
-	containers []url.Values // every container that was made, in order
-	published  []string     // the containers that were published
-	deleted    []string
-	refreshed  int
-	token      string              // the token that works now
-	replies    []map[string]string // what the replies call returns
-	likes      int
-	noReplies  bool // the token lacks the permission to read replies
-	noInsights bool // ... or to read insights
+	srv         *httptest.Server
+	mu          sync.Mutex
+	containers  []url.Values // every container that was made, in order
+	published   []string     // the containers that were published
+	deleted     []string
+	refreshed   int
+	token       string              // the token that works now
+	replies     []map[string]string // what the replies call returns
+	likes       int
+	noReplies   bool // the token lacks the permission to read replies
+	noInsights  bool // ... or to read insights
+	badInsights bool // insights answers 400
 }
 
 const (
@@ -114,6 +115,10 @@ func newFakeThreads(t *testing.T) *fakeThreads {
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if f.badInsights {
+			http.Error(w, `{"error":{"message":"Unsupported get request","code":100}}`, 400)
+			return
+		}
 		if f.noInsights {
 			http.Error(w, `{"error":{"message":"(#10) Application does not have permission for this action","code":10}}`, 403)
 			return
@@ -471,5 +476,43 @@ func TestAPublishedPostCanBeSentToThreadsLater(t *testing.T) {
 	}
 	if w := send(s, "POST", alice, path+"/send/threads", cookie, url.Values{}); w.Code != 404 {
 		t.Errorf("sending it twice: %d", w.Code)
+	}
+}
+
+// A like count that Threads refuses is said in the note, and the replies are still looked at and still looked for later.
+func TestARefusedLikeCountDoesNotStopTheReplies(t *testing.T) {
+	s, tok, _, f := threadsOn(t)
+	path := createPost(t, s, tok, `{"markdown":"likes are refused"}`)
+	flush(s)
+	f.mu.Lock()
+	f.badInsights = true
+	f.replies = []map[string]string{{"id": "r1", "text": "still here", "username": "bob_t", "permalink": "https://www.threads.com/@bob_t/post/r1"}}
+	f.mu.Unlock()
+	flush(s)
+	sp := s.space("alice")
+	p, _ := sp.PostBySlug(1, strings.TrimPrefix(path, "/posts/"))
+	if rs, _ := sp.RepliesFor(p.ID, "pending"); len(rs) != 1 {
+		t.Errorf("the reply was not collected: %+v", rs)
+	}
+	a, _ := sp.XPostAccount(1, threads)
+	if !strings.Contains(a.Note, "Likes could not be counted") || !strings.Contains(a.Note, "Unsupported get request") {
+		t.Errorf("the note does not say why: %q", a.Note)
+	}
+	if _, err := sp.XPostCopy(1, p.ID, threads); err != nil {
+		t.Error("the copy is no longer known")
+	}
+	f.mu.Lock()
+	f.badInsights = false
+	f.likes = 2
+	f.mu.Unlock()
+	var qid int64
+	if err := sp.RawDBForTests().QueryRow(`SELECT id FROM wm_queue WHERE dir='xp' AND source LIKE 'poll:%' AND done=0`).Scan(&qid); err != nil {
+		t.Fatalf("no look is waiting: %v", err)
+	}
+	sp.RetryQueue(qid, 0, bskyPolls, "") // the next look is due
+	flush(s)
+	a, _ = sp.XPostAccount(1, threads)
+	if strings.Contains(a.Note, "Likes could not") || sp.XPostLikes(1, threads)[p.ID] != 2 {
+		t.Errorf("after it works again: note %q, likes %d", a.Note, sp.XPostLikes(1, threads)[p.ID])
 	}
 }

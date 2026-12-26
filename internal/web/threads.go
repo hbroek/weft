@@ -352,7 +352,11 @@ func (s *Server) sendThreads(ctx context.Context, sp *store.Space, u *store.User
 			if e, ok := err.(*thError); ok && (e.Status == http.StatusNotFound || e.Status == http.StatusBadRequest) {
 				return "the copy is no longer on Threads", false, 0, 0
 			}
+			sp.XPostNote(u.ID, threads, "Looking for replies and likes failed: "+err.Error())
 			return err.Error(), true, 0, 0
+		}
+		if len(notes) == 0 && (strings.HasPrefix(acct.Note, "Looking for replies") || strings.HasPrefix(acct.Note, "Likes could not")) {
+			sp.XPostNote(u.ID, threads, "looked for replies and likes") // a problem that has passed is not left standing
 		}
 		return "looked for replies and likes", true, bskyPollDelay(it.Attempts), bskyPolls
 	case "delete":
@@ -583,12 +587,21 @@ func (s *Server) thCollect(ctx context.Context, sp *store.Space, uid int64, acct
 		if thNoPermission(err) {
 			return append(notes, "Likes were not counted: the token lacks the threads_manage_insights permission (add it in the Meta dashboard and connect Threads again with a new token)"), nil
 		}
-		return notes, err
+		if thRetry(err) {
+			return notes, err
+		}
+		// what Threads refuses about the count must not stop the replies from being looked at
+		return append(notes, "Likes could not be counted: "+err.Error()), nil
 	}
+	counted := false
 	for _, d := range lk.Data {
 		if d.Name == "likes" && len(d.Values) > 0 {
 			sp.XPostSetLikes(uid, postID, threads, d.Values[0].Value)
+			counted = true
 		}
+	}
+	if !counted {
+		notes = append(notes, "Likes could not be counted: Threads sent no number of likes")
 	}
 	return notes, nil
 }
