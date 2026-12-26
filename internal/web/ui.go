@@ -409,7 +409,7 @@ func (s *Server) editForm(w http.ResponseWriter, r *http.Request, q *req) {
 
 // sendNowOffers lists the networks a published post could be sent to now: it is connected, and the post has no copy there.
 func (s *Server) sendNowOffers(r *http.Request, q *req, p *store.Post, path string) []sendNow {
-	if !s.cfg.Crosspost || p.Unpublished || p.Deleted || p.InReplyTo != "" || p.Canonical != "" {
+	if !s.cfg.Crosspost || p.Unpublished || p.Deleted || p.InReplyTo != "" { // a repost may be sent by hand, though it is not sent by itself
 		return nil
 	}
 	var out []sendNow

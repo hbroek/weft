@@ -516,3 +516,23 @@ func TestARefusedLikeCountDoesNotStopTheReplies(t *testing.T) {
 		t.Errorf("after it works again: note %q, likes %d", a.Note, sp.XPostLikes(1, threads)[p.ID])
 	}
 }
+
+// A repost is not sent by itself, but its editor offers to send it.
+func TestARepostCanBeSentByHand(t *testing.T) {
+	s, tok, cookie, f := threadsOn(t)
+	path := createPost(t, s, tok, `{"markdown":"worth sharing","canonical":"https://blog.example/original"}`)
+	flush(s)
+	if len(f.made()) != 0 {
+		t.Fatalf("a repost went by itself")
+	}
+	if p := send(s, "GET", alice, path+"/edit", cookie, nil).Body.String(); !strings.Contains(p, "Send this post to Threads now") {
+		t.Fatalf("the repost's editor does not offer it:\n%s", p)
+	}
+	if w := send(s, "POST", alice, path+"/send/threads", cookie, url.Values{}); w.Code != 303 {
+		t.Fatalf("send: %d", w.Code)
+	}
+	flush(s)
+	if len(f.made()) != 1 {
+		t.Errorf("Threads got %d posts, want 1", len(f.made()))
+	}
+}
