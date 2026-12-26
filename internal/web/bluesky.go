@@ -286,7 +286,7 @@ func (s *Server) crosspost(r *http.Request, p *store.Post, kind string) {
 			if _, err := q.sp.XPostCopy(q.host.ID, p.ID, n.name); err == nil { // sent, or kept off by its author
 				continue
 			}
-			if !acct.Auto || p.InReplyTo != "" || p.Canonical != "" || p.Unpublished {
+			if !acct.Auto || p.InReplyTo != "" || p.Unpublished {
 				continue
 			}
 			q.sp.Enqueue(store.QueueXP, q.host.ID, "create:"+id+":"+s.postURL(r, p.ID), n.name)

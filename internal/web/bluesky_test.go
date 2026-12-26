@@ -261,13 +261,18 @@ func TestALongPostIsCutAndLinked(t *testing.T) {
 	}
 }
 
-func TestRepliesAndRepostsStayHome(t *testing.T) {
+// A reply stays home; a repost goes like any post, unless it is kept off.
+func TestRepliesStayHomeAndRepostsGo(t *testing.T) {
 	s, tok, _, f := crossposting(t)
-	createPost(t, s, tok, `{"markdown":"a repost","canonical":"https://example.com/original"}`)
 	createPost(t, s, tok, `{"markdown":"a reply","in_reply_to":"https://example.com/post"}`)
 	flush(s)
 	if f.count() != 0 {
-		t.Errorf("%d records", f.count())
+		t.Errorf("a reply went: %d records", f.count())
+	}
+	createPost(t, s, tok, `{"markdown":"a repost","canonical":"https://example.com/original"}`)
+	flush(s)
+	if f.count() != 1 {
+		t.Errorf("a repost: %d records, want 1", f.count())
 	}
 }
 

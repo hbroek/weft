@@ -517,13 +517,18 @@ func TestARefusedLikeCountDoesNotStopTheReplies(t *testing.T) {
 	}
 }
 
-// A repost is not sent by itself, but its editor offers to send it.
-func TestARepostCanBeSentByHand(t *testing.T) {
+// A repost goes like any other post, unless its box is cleared, and then its editor offers to send it by hand.
+func TestARepostGoesLikeAnyPost(t *testing.T) {
 	s, tok, cookie, f := threadsOn(t)
-	path := createPost(t, s, tok, `{"markdown":"worth sharing","canonical":"https://blog.example/original"}`)
+	createPost(t, s, tok, `{"markdown":"worth sharing","canonical":"https://blog.example/original"}`)
 	flush(s)
-	if len(f.made()) != 0 {
-		t.Fatalf("a repost went by itself")
+	if len(f.made()) != 1 {
+		t.Fatalf("a repost: Threads got %d posts, want 1", len(f.made()))
+	}
+	path := createPost(t, s, tok, `{"markdown":"kept home","canonical":"https://blog.example/other","crosspost":false}`)
+	flush(s)
+	if len(f.made()) != 1 {
+		t.Fatalf("a repost with its box cleared was sent")
 	}
 	if p := send(s, "GET", alice, path+"/edit", cookie, nil).Body.String(); !strings.Contains(p, "Send this post to Threads now") {
 		t.Fatalf("the repost's editor does not offer it:\n%s", p)
@@ -532,7 +537,7 @@ func TestARepostCanBeSentByHand(t *testing.T) {
 		t.Fatalf("send: %d", w.Code)
 	}
 	flush(s)
-	if len(f.made()) != 1 {
-		t.Errorf("Threads got %d posts, want 1", len(f.made()))
+	if len(f.made()) != 2 {
+		t.Errorf("Threads got %d posts, want 2", len(f.made()))
 	}
 }
