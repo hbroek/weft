@@ -560,7 +560,7 @@ func TestCheckNowLooksAtThreadsAtOnce(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "2 likes counted, 1 reply here from Threads") {
 		t.Fatalf("%d: the look is not reported:\n%s", w.Code, w.Body)
 	}
-	if !strings.Contains(w.Body.String(), "What Threads answered") || !strings.Contains(w.Body.String(), "/insights?metric=likes") {
+	if !strings.Contains(w.Body.String(), "What Threads answered") || !strings.Contains(w.Body.String(), "/insights?metric=likes") || !strings.Contains(w.Body.String(), "?fields=id,has_replies") {
 		t.Errorf("Threads' own answer is not shown:\n%s", w.Body)
 	}
 	if n := s.space("alice").XPostLikes(1, threads); len(n) != 1 {
