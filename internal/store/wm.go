@@ -75,15 +75,24 @@ func (s *Space) UpsertReply(r Reply) (changed bool, err error) {
 
 // UpsertPendingReply stores a new reply, or refreshes one that is still waiting for approval. A reply the owner has
 // already decided on is not touched, even when that happens between the caller's look and this call: the update itself
-// is conditional on the status, so approved words cannot be changed by their sender afterwards.
+// is conditional on the status, so approved words cannot be changed by their sender afterwards. A reply with no status
+// is stored as waiting; the caller may give one (the account's own reply is approved at once).
 func (s *Space) UpsertPendingReply(r Reply) error {
 	_, err := s.db.Exec(`INSERT INTO replies(post_id,source,feed_url,author,title,text,markdown,published,updated,status,received,root,replies_href)
 		VALUES(?,?,?,?,?,?,?,?,NULL,?,?,?,?)
 		ON CONFLICT(post_id,source) DO UPDATE SET feed_url=excluded.feed_url, author=excluded.author, title=excluded.title,
 		  text=excluded.text, markdown=excluded.markdown, published=excluded.published, root=excluded.root, replies_href=excluded.replies_href
 		WHERE replies.status='pending'`,
-		r.PostID, r.Source, r.FeedURL, r.Author, r.Title, r.Text, r.Markdown, r.Published.Unix(), StatusPending, time.Now().Unix(), r.Root, r.RepliesHref)
+		r.PostID, r.Source, r.FeedURL, r.Author, r.Title, r.Text, r.Markdown, r.Published.Unix(), orPending(r.Status), time.Now().Unix(), r.Root, r.RepliesHref)
 	return err
+}
+
+// orPending is the status a reply is stored with when it has none: it waits for the owner.
+func orPending(s string) string {
+	if s == "" {
+		return StatusPending
+	}
+	return s
 }
 
 func sameTime(a, b *time.Time) bool {

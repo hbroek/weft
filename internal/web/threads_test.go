@@ -387,6 +387,9 @@ func TestRepliesAndLikesComeBackFromThreads(t *testing.T) {
 		!strings.Contains(rs[0].Markdown, `Yes, \*here\*!  `) || strings.Contains(rs[0].Markdown, "<") {
 		t.Fatalf("replies: %+v", rs)
 	}
+	if ap, _ := sp.RepliesFor(p.ID, "approved"); len(ap) != 1 || ap[0].Author != "@alice_t" || ap[0].Text != "my own" {
+		t.Errorf("the account's own reply is not shown as approved: %+v", ap) // no one to approve it
+	}
 	if n := sp.XPostLikes(1, threads)[p.ID]; n != 3 {
 		t.Errorf("likes: %d", n)
 	}

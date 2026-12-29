@@ -539,9 +539,10 @@ func (s *Server) thCollect(ctx context.Context, sp *store.Space, uid int64, acct
 		}
 		for _, r := range out.Data {
 			text := strings.TrimSpace(r.Text)
-			if r.Permalink == "" || text == "" || r.HideStatus == "HIDDEN" || strings.EqualFold(r.Username, acct.Identifier) {
+			if r.Permalink == "" || text == "" || r.HideStatus == "HIDDEN" {
 				continue
 			}
+			own := strings.EqualFold(r.Username, acct.Identifier) // the account's own reply under its post: no one to approve
 			if rs := []rune(text); len(rs) > maxReplyRunes {
 				text = string(rs[:maxReplyRunes])
 			}
@@ -550,8 +551,12 @@ func (s *Server) thCollect(ctx context.Context, sp *store.Space, uid int64, acct
 			if perr == nil && prior.Status != store.StatusPending {
 				continue // the owner has decided on these words: an edit on Threads does not change what was approved
 			}
-			if perr != nil && sp.PendingReplyCount(uid) >= maxPendingReply {
+			if perr != nil && !own && sp.PendingReplyCount(uid) >= maxPendingReply {
 				continue
+			}
+			status := ""
+			if own {
+				status = store.StatusApproved
 			}
 			author := "someone on Threads"
 			if r.Username != "" {
@@ -559,7 +564,7 @@ func (s *Server) thCollect(ctx context.Context, sp *store.Space, uid int64, acct
 			}
 			md := strings.ReplaceAll(mdSpecial.Replace(text), "\n", "  \n")
 			sp.UpsertPendingReply(store.Reply{PostID: postID, Source: r.Permalink, Author: author, Text: text, Markdown: md,
-				Published: parseTime(r.Timestamp, time.Now())})
+				Published: parseTime(r.Timestamp, time.Now()), Status: status})
 		}
 		after = out.Paging.Cursors.After
 		if after == "" || len(out.Data) == 0 {
