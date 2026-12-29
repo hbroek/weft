@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -399,7 +400,7 @@ func (s *Server) editForm(w http.ResponseWriter, r *http.Request, q *req) {
 }
 
 // showEdit shows a post's editor; checked, if any, says what a look at the post's copy on Threads has just found.
-func (s *Server) showEdit(w http.ResponseWriter, r *http.Request, q *req, p *store.Post, checked string) {
+func (s *Server) showEdit(w http.ResponseWriter, r *http.Request, q *req, p *store.Post, checked string, raw ...string) {
 	{
 		path := "/posts/" + p.Slug
 		s.editor(w, r, q, http.StatusOK, editHeading(p), path+"/edit", "Save", path+"/delete", p.Title, p.Markdown, p.Keywords, "", func(d *pageData) {
@@ -415,6 +416,9 @@ func (s *Server) showEdit(w http.ResponseWriter, r *http.Request, q *req, p *sto
 				d.CheckNow = path + "/check/threads"
 			}
 			d.Checked = checked
+			if len(raw) > 0 {
+				d.CheckedRaw = raw[0]
+			}
 		})
 	}
 }
@@ -486,7 +490,27 @@ func (s *Server) checkNowForm(w http.ResponseWriter, r *http.Request, q *req) {
 		}
 		out = append(out, fmt.Sprintf("Looked at Threads just now: %d %s counted, %d %s here from Threads.", likes, plural(likes, "like", "likes"), n, plural(n, "reply", "replies")))
 	}
-	s.showEdit(w, r, q, p, strings.Join(append(out, notes...), " "))
+	s.showEdit(w, r, q, p, strings.Join(append(out, notes...), " "), s.thRaw(ctx, acct, c.URI))
+}
+
+// thRaw is what Threads itself says about a copy's numbers, as it came, for the owner to read when the count looks wrong.
+// The token is not part of it.
+func (s *Server) thRaw(ctx context.Context, acct *store.XAccount, media string) string {
+	var b strings.Builder
+	for _, m := range []string{"likes", "likes,replies,reposts,quotes,views"} {
+		var raw json.RawMessage
+		fmt.Fprintf(&b, "GET /%s/insights?metric=%s\n", media, m)
+		if err := s.thCall(ctx, "GET", "/v1.0/"+media+"/insights", url.Values{"metric": {m}}, acct.Secret, &raw); err != nil {
+			fmt.Fprintf(&b, "  refused: %v\n", err)
+			continue
+		}
+		fmt.Fprintf(&b, "  %s\n", raw)
+	}
+	out := b.String()
+	if len(out) > 2000 {
+		out = out[:2000] + "…"
+	}
+	return out
 }
 
 func plural(n int, one, many string) string {
