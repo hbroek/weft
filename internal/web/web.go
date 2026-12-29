@@ -150,6 +150,7 @@ func New(cfg Config, st *store.Instance) *Server {
 	s.mux.HandleFunc("POST /posts/{slug}/edit", s.user(s.edit))
 	s.mux.HandleFunc("POST /posts/{slug}/delete", s.user(s.deleteForm))
 	s.mux.HandleFunc("POST /posts/{slug}/send/{network}", s.user(s.sendNowForm))
+	s.mux.HandleFunc("POST /posts/{slug}/check/threads", s.user(s.checkNowForm))
 	s.mux.HandleFunc("GET /unpublished", s.user(s.unpublishedList))
 	s.mux.HandleFunc("GET /posts/{slug}/publish", s.user(s.publishForm))
 	s.mux.HandleFunc("POST /posts/{slug}/publish", s.user(s.publish))

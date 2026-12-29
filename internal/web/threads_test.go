@@ -544,3 +544,26 @@ func TestARepostGoesLikeAnyPost(t *testing.T) {
 		t.Errorf("Threads got %d posts, want 2", len(f.made()))
 	}
 }
+
+func TestCheckNowLooksAtThreadsAtOnce(t *testing.T) {
+	s, tok, cookie, f := threadsOn(t)
+	path := createPost(t, s, tok, `{"markdown":"look now"}`)
+	flush(s)
+	if w := send(s, "GET", alice, path+"/edit", cookie, nil); !strings.Contains(w.Body.String(), "Check Threads now") {
+		t.Fatalf("the editor offers no button:\n%s", w.Body)
+	}
+	f.mu.Lock()
+	f.likes = 2
+	f.replies = []map[string]string{{"id": "r1", "text": "hello", "username": "bob_t", "permalink": "https://www.threads.com/@bob_t/post/r1"}}
+	f.mu.Unlock()
+	w := send(s, "POST", alice, path+"/check/threads", cookie, nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "2 likes counted, 1 reply here from Threads") {
+		t.Fatalf("%d: the look is not reported:\n%s", w.Code, w.Body)
+	}
+	if n := s.space("alice").XPostLikes(1, threads); len(n) != 1 {
+		t.Errorf("the likes were not kept: %v", n)
+	}
+	if w := send(s, "POST", alice, path+"/check/threads", "", nil); w.Code == 200 {
+		t.Errorf("a visitor could ask for a look: %d", w.Code)
+	}
+}

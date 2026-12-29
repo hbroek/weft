@@ -542,7 +542,7 @@ func (s *Server) thCollect(ctx context.Context, sp *store.Space, uid int64, acct
 			if r.Permalink == "" || text == "" || r.HideStatus == "HIDDEN" {
 				continue
 			}
-			own := strings.EqualFold(r.Username, acct.Identifier) // the account's own reply under its post: no one to approve
+			own := acct.Identifier != "" && r.Username != "" && strings.EqualFold(r.Username, acct.Identifier) // the account's own reply under its post: no one to approve
 			if rs := []rune(text); len(rs) > maxReplyRunes {
 				text = string(rs[:maxReplyRunes])
 			}

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"html/template"
 	"log"
 	"math"
@@ -393,6 +394,13 @@ func (s *Server) ownPost(w http.ResponseWriter, r *http.Request, q *req) *store.
 
 func (s *Server) editForm(w http.ResponseWriter, r *http.Request, q *req) {
 	if p := s.ownPost(w, r, q); p != nil {
+		s.showEdit(w, r, q, p, "")
+	}
+}
+
+// showEdit shows a post's editor; checked, if any, says what a look at the post's copy on Threads has just found.
+func (s *Server) showEdit(w http.ResponseWriter, r *http.Request, q *req, p *store.Post, checked string) {
+	{
 		path := "/posts/" + p.Slug
 		s.editor(w, r, q, http.StatusOK, editHeading(p), path+"/edit", "Save", path+"/delete", p.Title, p.Markdown, p.Keywords, "", func(d *pageData) {
 			d.Form.Canonical, d.Unpublished = p.Canonical, p.Unpublished
@@ -403,6 +411,10 @@ func (s *Server) editForm(w http.ResponseWriter, r *http.Request, q *req) {
 				d.XTSend = false
 			}
 			d.SendNow = s.sendNowOffers(r, q, p, path)
+			if s.checkNowOffered(r, q, p) {
+				d.CheckNow = path + "/check/threads"
+			}
+			d.Checked = checked
 		})
 	}
 }
@@ -427,6 +439,61 @@ func (s *Server) sendNowOffers(r *http.Request, q *req, p *store.Post, path stri
 		out = append(out, sendNow{Name: name, Action: path + "/send/" + n.name})
 	}
 	return out
+}
+
+// checkNowOffered says whether the post's editor offers to look at its copy on Threads now: crosspost is on, Threads is
+// connected, and the post has a copy there.
+func (s *Server) checkNowOffered(r *http.Request, q *req, p *store.Post) bool {
+	if !s.cfg.Crosspost || p.Unpublished || p.Deleted {
+		return false
+	}
+	if _, err := q.sp.XPostAccount(q.host.ID, threads); err != nil {
+		return false
+	}
+	c, err := q.sp.XPostCopy(q.host.ID, p.ID, threads)
+	return err == nil && c.URI != ""
+}
+
+// checkNowForm looks at the post's copy on Threads at once, as the scheduled look does, and says what it found.
+func (s *Server) checkNowForm(w http.ResponseWriter, r *http.Request, q *req) {
+	p := s.ownPost(w, r, q)
+	if p == nil || !s.checkNowOffered(r, q, p) {
+		http.NotFound(w, r)
+		return
+	}
+	acct, err := q.sp.XPostAccount(q.host.ID, threads)
+	c, cerr := q.sp.XPostCopy(q.host.ID, p.ID, threads)
+	if err != nil || cerr != nil {
+		http.NotFound(w, r)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	defer cancel()
+	notes, err := s.thCollect(ctx, q.sp, q.host.ID, acct, p.ID, c.URI)
+	var out []string
+	if err != nil {
+		out = append(out, "Threads would not say: "+err.Error())
+	} else {
+		likes := q.sp.XPostLikes(q.host.ID, threads)[p.ID]
+		n := 0
+		for _, st := range []string{store.StatusPending, store.StatusApproved} {
+			rs, _ := q.sp.RepliesFor(p.ID, st)
+			for _, x := range rs {
+				if isThreadsSource(x.Source) {
+					n++
+				}
+			}
+		}
+		out = append(out, fmt.Sprintf("Looked at Threads just now: %d %s counted, %d %s here from Threads.", likes, plural(likes, "like", "likes"), n, plural(n, "reply", "replies")))
+	}
+	s.showEdit(w, r, q, p, strings.Join(append(out, notes...), " "))
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 // sendNow queues the copy of an already published post on a network it is not on, whatever the account's setting for

@@ -2,6 +2,10 @@
 # Build, copy, restart, check. Run from the repo on the Mac:  deploy/deploy.sh root@YOUR_SERVER_IP
 set -eu
 host=${1:?usage: deploy/deploy.sh user@host}
+# say which commit goes out, and whether the files differ from it
+commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
+git diff --quiet HEAD 2>/dev/null || commit="$commit (plus changes not committed)"
+echo "deploying commit $commit: $(git log -1 --format=%s 2>/dev/null)"
 make release
 # One login for the whole run: the first connection stays open and scp, rsync and ssh share it
 # (a short path, because a socket path is limited to about 100 characters).
@@ -24,3 +28,4 @@ ssh $opt "$host" '
   curl -fsS -H "Host: www.weftseed.com" http://127.0.0.1:8080/status.json
   echo
 '
+echo "deployed commit $commit"
