@@ -506,17 +506,6 @@ func (s *Server) thRaw(ctx context.Context, acct *store.XAccount, media string) 
 		}
 		fmt.Fprintf(&b, "  %s\n", raw)
 	}
-	// the post itself may carry a count of its own; fields Threads does not know are refused, and the refusal is shown
-	for _, f := range []string{"id,has_replies,like_count,reply_count", "id,has_replies"} {
-		var raw json.RawMessage
-		fmt.Fprintf(&b, "GET /%s?fields=%s\n", media, f)
-		if err := s.thCall(ctx, "GET", "/v1.0/"+media, url.Values{"fields": {f}}, acct.Secret, &raw); err != nil {
-			fmt.Fprintf(&b, "  refused: %v\n", err)
-			continue
-		}
-		fmt.Fprintf(&b, "  %s\n", raw)
-		break
-	}
 	out := b.String()
 	if len(out) > 2000 {
 		out = out[:2000] + "…"
